@@ -132,7 +132,7 @@ $('set').onkeydown = e => {
 
 /* ---------- 每一篇 ---------- */
 const when = t => { const d = new Date(t), n = new Date(), p = x => String(x).padStart(2, '0'); return d.toDateString() === n.toDateString() ? `今天 ${p(d.getHours())}:${p(d.getMinutes())}` : `${d.getFullYear() === n.getFullYear() ? '' : d.getFullYear() + ' 年 '}${d.getMonth() + 1} 月 ${d.getDate()} 日`; };
-const how = p => p.run?.on ? `正在改，${p.run.done} / ${p.run.total} 句` : p.run?.quote ? '<em>要求里写了不能用 AI，等你定</em>' : p.run?.error ? `<em>${esc(p.run.error)}</em>` : p.waiting ? 'AI 正在改' : p.picking ? '等你点要改的句子' : p.run?.left ? `停在 ${p.run.done} / ${p.run.total} 句` : p.asks ? `改了 ${p.changed} 句，<em>${p.asks} 处等你定</em>` : p.changed ? `改好了，共 ${p.changed} 句` : '没有需要改的地方';
+const how = p => p.run?.on ? `正在改，${p.run.done} / ${p.run.total} 句` : p.run?.quote ? '<em>要求里写了不能用 AI，等你定</em>' : p.run?.error ? `<em>${esc(p.run.error)}</em>` : p.waiting ? 'AI 正在改' : p.picking ? '等你点要改的句子' : p.run?.left ? `停在 ${p.run.done} / ${p.run.total} 句` : p.asks ? `改了 ${p.changed} 句，<em>${p.asks} 处等你定</em>` : p.changed ? `改好了，共 ${p.changed} 句` : p.total ? `看了 ${p.total} 句，没有改动` : '没找到能改的正文';
 function draw() {
   if (naming && $('title')) return;
   $('mine').innerHTML = data.list.length ? `<h2>我的论文</h2>` + data.list.map(p => `<div class="row" data-job="${p.job}">${naming === p.job ? `<input type="text" id="title" aria-label="新名字" value="${esc(p.title)}"><button data-do="named">好</button>` : `<a href="/${p.job}"><b>${esc(p.title)}</b><small>${how(p)}　${when(p.at)}</small></a><div class="acts"><button class="plain" data-do="name">改名</button><button class="plain" data-do="log">修改记录</button><button class="plain" data-do="trash">删除</button></div>`}</div>`).join('') : '';

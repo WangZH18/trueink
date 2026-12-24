@@ -38,6 +38,7 @@ const whoOf = (t, n) => n === t.o ? '你改回了原句' : /^你选的/.test(t.w
 const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.paras[a]; return p?.type === 'p' ? p.s[b] : undefined; };
 
 /* ---------- 开一份 ---------- */
+const asState = v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) });
 const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
 const reqText = (buf, name) => { if (/\.(txt|md|markdown)$/i.test(name)) return decodeText(buf).text.replace(/^\uFEFF/, ''); if (!/\.docx$/i.test(name)) throw new Error('要求文件只收 .docx、.md 和 .txt，也可以直接把要求粘进来'); return readable(formatOf(name).open(buf, name).view); };
 const PLAIN = /AIGC|朱雀|(降|去|除|像)\s*掉?\s*AI|AI\s*(率|检测|查重|腔|味|痕迹)/i; // 要求里提到这些，就把像 AI 写的句子也改顺
@@ -48,7 +49,7 @@ function create({ buf, name, file = null, req = '', title = '', some = false, mo
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
   title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
   ai ||= PLAIN.test(req); const like = ai ? scan(doc.view) : new Map();
-  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
+  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, rules: [], format: {}, picking: some, waiting: !some, cells: 1, paras: doc.view.map(asState) });
   // 给 AI 看的：编号的句子。占位符是什么写在后面
   const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${like.has(s.id) ? `\t【${like.get(s.id).join('、')}】` : ''}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
   fs.writeFileSync(path.join(dir, 'sentences.txt'), lines.join('\n'));
@@ -110,6 +111,7 @@ function exportLog(job) { // 存成表格，Excel 能直接打开
 
 /* ---------- 页面自己改：用用户选的模型 ---------- */
 const RUNS = new Map();
+const pickOut = (r, part) => { const all = l => Array.isArray(l) ? l : [], mine = l => all(l).filter(x => part.has(x?.id)), edits = mine(r.edits), asks = mine(r.asks); return { edits, asks, lost: all(r.edits).length + all(r.asks).length - edits.length - asks.length }; }; // 只收这一批的；lost 是编号对不上的
 const reqOf = job => { try { return fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'); } catch { return ''; } };
 const tell = job => name => { const s = load(job); if (s.by !== name) { s.by = name; store(job, s); } }; // 真正回答的是哪个型号，写在页面上
 function startRun(job, d = {}) {
@@ -117,23 +119,30 @@ function startRun(job, d = {}) {
   const s = load(job), id = d.model || s.model || models.using(), old = s.run; if (!models.ready(id)) throw new Error(models.why(id));
   const ids = new Set(allIds(s)), todo = Array.isArray(d.ids) ? d.ids.filter(k => ids.has(k)) : old?.todo?.length ? old.todo : [...ids].filter(k => { const x = sentence(s, k); return !x.own && !x.ask && x.n === x.o; });
   if (d.ids && !todo.length) throw new Error('先点要改的句子');
-  const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, read: !!old?.read || s.rules.length > 0, red: !!(s.ai && (d.ids ? s.picking : old?.red)) }; Object.assign(s, { model: id, by: models.label(id), picking: false, waiting: true }); store(job, s);
+  const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, miss: more ? old.miss || 0 : 0, read: !!old?.read || s.rules.length > 0, red: !!(s.ai && (d.ids ? s.picking : old?.red)) }; Object.assign(s, { model: id, by: models.label(id), picking: false, waiting: true }); store(job, s);
   const stop = new AbortController(); RUNS.set(job, stop);
   const save = f => { const n = load(job); f(n); store(job, n); }, end = error => { RUNS.delete(job); if (fs.existsSync(path.join(HOME, job))) save(n => { n.run.on = false; n.waiting = false; if (error) n.run.error = error; }); };
   polish({ load: () => load(job), save, req: reqOf(job), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, go: !!d.go,
-    put: (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)); putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, after: n => { n.run.todo = n.run.todo.filter(k => !part.has(k)); n.run.done = n.run.total - n.run.todo.length; } }); },
+    put: (r, part) => { const d = pickOut(r, part), back = putIn(job, { ...d, more: true, after: n => { n.run.todo = n.run.todo.filter(k => !part.has(k)); n.run.done = n.run.total - n.run.todo.length; } }).back.length; if (d.lost + back) save(n => { n.run.miss = (n.run.miss || 0) + d.lost + back; }); },
   }).then(() => end(), e => end(stop.signal.aborted ? '' : e.message)).catch(e => console.error(new Date().toISOString(), e));
 }
 // 用户选了几句：改完一次回给页面。没写要求就照平常润色，只是在问就只回答
 async function partOf(job, { ids, text }) {
   if (RUNS.has(job)) throw new Error('正在改，等这一轮改完再选'); const s = load(job), id = s.model || models.using(), had = new Set(allIds(s)), want = (Array.isArray(ids) ? ids : []).map(String).filter(k => had.has(k)); if (!want.length) throw new Error('先选要改的句子'); if (!models.ready(id)) throw new Error(models.why(id));
-  const stop = new AbortController(), changed = [], asked = []; RUNS.set(job, stop);
-  const put = (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)), old = load(job), r2 = putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, again: true }), now = load(job); asked.push(...r2.asked); for (const k of part) if (sentence(old, k).n !== sentence(now, k).n) changed.push(k); };
-  try { return { say: await askPart({ s, ids: want, text: String(text || '').trim(), req: reqOf(job), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, put }), changed: want.filter(k => changed.includes(k)), asked }; }
+  const stop = new AbortController(), changed = [], asked = []; let miss = 0; RUNS.set(job, stop);
+  const put = (r, part) => { const d = pickOut(r, part), old = load(job), r2 = putIn(job, { ...d, more: true, again: true }), now = load(job); miss += d.lost + r2.back.length; asked.push(...r2.asked); for (const k of part) if (sentence(old, k).n !== sentence(now, k).n) changed.push(k); };
+  try { return { say: await askPart({ s, ids: want, text: String(text || '').trim(), req: reqOf(job), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, put }), changed: want.filter(k => changed.includes(k)), asked, miss }; }
   finally { RUNS.delete(job); }
 }
 // 服务中途关过：没改完的标出来，让用户接着改
 const fresh = (job, s) => { if (s.run?.on && !RUNS.has(job)) { s.run = { ...s.run, on: false, error: '上次改到一半断了' }; s.waiting = false; store(job, s); } return s; };
+// 旧版把表格里的字全当成不能改的：照现在的认法重读一遍格子，表格外面一个字不动
+function renew(job, s) {
+  if (s.cells || (s.ext || '.docx') !== '.docx' || RUNS.has(job) || !s.paras.some(p => p.cell)) return s; let view = []; try { view = original(job, s)[1].view; } catch { /* 原件不在了，就照旧 */ }
+  const had = new Set(allIds(s)); s.cells = 1; if (view.length === s.paras.length) s.paras = s.paras.map((p, i) => p.cell ? asState(view[i]) : p);
+  const more = allIds(s).filter(k => !had.has(k)); if (more.length && !s.picking && !s.waiting) { const r = s.run || { on: false, todo: [], read: true }; s.run = { ...r, todo: [...r.todo, ...more], total: had.size + more.length, done: had.size - r.todo.length }; }
+  store(job, s); return s;
+}
 function projects() {
   const all = (fs.existsSync(HOME) ? fs.readdirSync(HOME) : []).flatMap(job => { try { const s = fresh(job, load(job)), l = s.paras.flatMap(p => p.type === 'p' ? p.s : []); return [{ job, title: s.title || path.basename(s.file), name: s.name || path.basename(s.file), at: s.edited || s.at || 0, total: l.length, changed: l.filter(x => x.n !== x.o).length, asks: l.filter(x => x.ask && !x.own).length, picking: !!s.picking, waiting: !!s.waiting, run: s.run && { on: s.run.on, done: s.run.done, total: s.run.total, left: s.run.todo.length, error: s.run.error, quote: s.run.quote }, trashed: s.trashed }]; } catch { return []; } }).sort((a, b) => b.at - a.at);
   return { list: all.filter(x => !x.trashed), trash: all.filter(x => x.trashed) };
@@ -165,7 +174,7 @@ function serve() {
           const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
           if (!d.some) startRun(r.job); return json(res, { job: r.job });
         }
-        const job = seg[1], s = fresh(job, load(job));
+        const job = seg[1], s = renew(job, fresh(job, load(job)));
         if (!seg[2]) return json(res, +u.searchParams.get('rev') === s.rev ? { rev: s.rev } : s);
         if (seg[2] === 'media') { const [fmt, doc] = original(job, s), m = fmt.media?.(doc, seg[3]), t = m && TYPE[path.extname(m.name).toLowerCase()]; if (t) res.setHeader('cache-control', 'private, max-age=3600'); return t ? send(res, 200, t, m.data) : send(res, 404, 'text/plain', ''); }
         if (seg[2] === 'file') { if (!s.outs?.includes(seg[3])) throw new Error('没有这个文件'); const b = fs.readFileSync(path.join(path.dirname(s.file), seg[3])); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="trueink${path.extname(seg[3])}"; filename*=UTF-8''${encodeURIComponent(seg[3]).replace(/'/g, '%27')}`, 'cache-control': 'no-store' }); return res.end(b); }

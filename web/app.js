@@ -89,19 +89,40 @@ function card(k, s, p) {
 // 选中的几句：一张卡，放在最后那句所在的段落下面
 const spotOf = () => sel && sel.ks.at(-1).split('-')[0] + '-sel';
 function many() {
-  const n = sel.ks.length, on = busy === 'sel', c = sel.changed?.length, done = !sel.changed ? '' : [sel.halt ? '停了' : '', c ? `改了 ${c} 句` : sel.asked.length || sel.say || sel.halt || sel.err ? '' : '这几句不用改', sel.asked?.length ? `${sel.asked.length} 处等你定` : ''].filter(Boolean).join('，');
+  const n = sel.ks.length, on = busy === 'sel', c = sel.changed?.length, done = !sel.changed ? '' : [sel.halt ? '停了' : '', c ? `改了 ${c} 句` : sel.asked.length || sel.say || sel.halt || sel.err ? '' : sel.miss ? `有 ${sel.miss} 处改法对不上原句，没有换` : '这几句不用改', sel.asked?.length ? `${sel.asked.length} 处等你定` : ''].filter(Boolean).join('，');
   return `<div class="card" data-card="${spotOf()}"><b>${on && !sel.q ? `正在改这 ${n} 句…` : `选了 ${n} 句`}</b>${sel.q ? talk([{ q: sel.q, a: on ? '' : sel.say || done || '好了' }]) : ''}${done && (sel.say || !sel.q) ? `<div>${done}</div>` : ''}${sel.err ? `<b class="warn">${esc(sel.err)}</b>` : ''}${on ? '<div class="row"><button data-halt="1">停</button></div>' : `${speak('sel', '比如：太啰嗦，短一点；这几句有没有重复')}<div class="row">${c || sel.asked?.length ? '<button data-back="1">全部退回</button>' : `<button class="main" data-part="1">直接润色这 ${n} 句</button>`}<button class="plain" data-close="1">收起</button></div>`}</div>`;
 }
-function table(a, clean) {
-  const id = S.paras[a].cell.id, rows = [];
-  for (let i = a; S.paras[i]?.cell?.id === id; i++) { const { row, col } = S.paras[i].cell; ((rows[row] ||= [])[col] ||= []).push(text(S.paras[i].s[0] || { o: '', n: '' }, S.paras[i], clean)); }
-  return `<div class="tbl"><table>${rows.map(r => `<tr>${Array.from(r || [], c => `<td>${(c || []).join('<br>')}</td>`).join('')}</tr>`).join('')}</table></div>`;
+/* ---------- 版面：一段一格；表格照 Word 里的行、列、合并来摆，套在格子里的也一样 ---------- */
+function layout(paras) {
+  const root = { kids: [] }, all = new Map();
+  paras.forEach((p, a) => {
+    let at = root; const way = []; for (let c = p.cell; c; c = c.up) way.unshift(c);
+    for (const c of way) {
+      let t = all.get(c.id); if (!t) { all.set(c.id, t = { cells: new Map(), top: [], w: [] }); at.kids.push(t); }
+      const k = c.row + '.' + c.col, up = c.vm && t.top[c.col]; let x = t.cells.get(k); c.w?.forEach((w, i) => { t.w[c.col + i] = w; });
+      if (!x) { if (up) { x = up; x.down = c.row - x.row + 1; } else x = t.top[c.col] = { row: c.row, col: c.col, span: c.span || 1, down: 1, kids: [] }; t.cells.set(k, x); }
+      at = x;
+    }
+    if (p.cell && !['cell', 'blank'].includes(p.type)) for (const c of way) all.get(c.id).flow = true; at.kids.push(a);
+  });
+  const put = l => l.map(k => typeof k === 'number' ? `<div data-slot="${k}"></div>` : grid(k)).join('');
+  const grid = t => {
+    const list = [...new Set(t.cells.values())], n = Math.max(...list.map(x => x.col + x.span)), full = []; let h = '';
+    for (let r = 0, end = Math.max(...list.map(x => x.row)); r <= end; r++) {
+      const row = list.filter(x => x.row === r); let c = 0, tr = ''; const gap = to => { for (; c < to; c++) if (!(full[c] > r)) tr += '<td></td>'; }; // 空着的格子补上，不然会错位
+      for (const x of row) { gap(x.col); tr += `<td${x.span > 1 ? ` colspan="${x.span}"` : ''}${x.down > 1 ? ` rowspan="${x.down}"` : ''}>${put(x.kids)}</td>`; for (; c < x.col + x.span; c++) full[c] = r + x.down; }
+      gap(n); h += `<tr>${tr}</tr>`;
+    }
+    return `<div class="tbl${t.flow ? ' flow' : ''}"><table>${t.flow && t.w.length === n && !t.w.includes(undefined) ? `<colgroup>${t.w.map(w => `<col style="width:${w}%">`).join('')}</colgroup>` : ''}${h}</table></div>`;
+  };
+  return put(root.kids);
 }
-// 长论文也不卡：一段一格，只重画变了的那几段
-const drawn = new WeakMap();
+const face = p => p.type + (p.al ? ' ' + p.al : '') + (p.ind ? ' in' : ''); // 格子里的对齐、缩进照 Word
+// 长论文也不卡：只重画变了的那几段
+const drawn = new WeakMap(), slot = (a, el = $('doc')) => drawn.get(el)?.at[a];
 function fill(el, now) {
-  const old = drawn.get(el); let n = 0; drawn.set(el, now);
-  if (old?.length === now.length) now.forEach((h, i) => { if (h !== old[i]) { el.children[i].innerHTML = h; n++; } }); else { el.innerHTML = now.map(h => `<div>${h}</div>`).join(''); n = 1; }
+  const plan = layout(S.paras); let old = drawn.get(el), n = 0; if (old?.plan !== plan) { el.innerHTML = plan; old = { plan, at: [], now: [] }; for (const x of el.querySelectorAll('[data-slot]')) old.at[x.dataset.slot] = x; }
+  now.forEach((h, i) => { if (h !== (old.now[i] || '')) { old.at[i].innerHTML = h; n++; } }); drawn.set(el, { ...old, now });
   return n;
 }
 /* ---------- 侧边栏：改完的整篇 ---------- */
@@ -109,9 +130,8 @@ let side = innerWidth >= 1000;
 function preview(fresh) {
   document.body.classList.toggle('side', !!S && side); $('side').hidden = !side; $('peek').setAttribute('aria-pressed', side); if (!S || !side) return;
   const h = S.paras.map((p, a) => {
-    if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a, true);
     if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录</p>';
-    if (!p.s.some(s => s.n)) return ''; return `<p class="${p.type}">${p.s.map((s, b) => p.type === 'p' ? `<i data-p="${a}-${b}">${chips(esc(s.n), p)}</i>` : chips(esc(s.n), p)).join('')}</p>`;
+    if (!p.s.some(s => s.n)) return ''; return `<p class="${face(p)}">${p.s.map((s, b) => p.type === 'p' ? `<i data-p="${a}-${b}">${chips(esc(s.n), p)}</i>` : chips(esc(s.n), p)).join('')}</p>`;
   });
   if (fill($('sheet'), h)) { if (fresh?.length < 4) fresh.forEach(k => glow($('sheet').querySelector(`[data-p="${k}"]`))); } if (fresh?.length < 4) reveal(fresh[0]);
 }
@@ -137,14 +157,13 @@ function rows() {
 new ResizeObserver(() => document.documentElement.style.setProperty('--top', document.querySelector('.top').offsetHeight + 12 + 'px')).observe(document.querySelector('.top')); // 跳过去时别被顶栏挡住
 function goTo(k, r) {
   pending = writing = sel = null; from = { k, r }; const s = k[0] !== 'p' && get(k); open = s && !(s.ask && !s.own) ? k : null; draw();
-  const el = s ? $('doc').querySelector(`.s[data-k="${k}"]`) : $('doc').children[k.slice(1)]?.firstElementChild; if (!el) return;
+  const el = s ? $('doc').querySelector(`.s[data-k="${k}"]`) : slot(k.slice(1))?.firstElementChild; if (!el) return;
   glow(el); const top = document.querySelector('.top').offsetHeight; scrollBy({ top: el.getBoundingClientRect().top - top - Math.max(16, (innerHeight - top) / 5), behavior: 'smooth' }); if (s) reveal(k);
 }
 function draw(fresh) {
   $('start').hidden = !!S; $('work').hidden = !S; if (!S) return preview(); tell();
   const rel = new Set(list().filter(([k, s]) => s.ask && (!s.own || open === k)).map(([k, s]) => linked(k, s)?.[0]));
   fill($('doc'), S.paras.map((p, a) => {
-    if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a);
     if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录（在 Word 里更新）</p>';
     if (p.type === 'blank' && !p.s.length) return '';
     let after = ''; const picked = sel && !S.picking ? sel.ks : [];
@@ -155,12 +174,18 @@ function draw(fresh) {
     }).join('');
     if (picked.length && spotOf() === a + '-sel') after = many() + after;
     const t = !S.picking && p.type === 'p' && p.s.some(s => s.n !== s.o);
-    return `<p class="${p.type}${t ? ' touched' : ''}">${inner}</p>${after}`;
+    return `<p class="${face(p)}${t ? ' touched' : ''}">${inner}</p>${after}`;
   }));
   fresh?.forEach(k => glow(line(k)));
   rows();
   $('by').textContent = S.by && !S.picking ? `由 ${S.by} 改` : '';
   preview(fresh); bar();
+}
+// 一句没改：说清是看过了不用改、改法没用上，还是本来就不能改
+const stuck = () => S.paras.filter(p => p.type === 'cell' && p.s[0]?.o.length >= 30 && /[。！？；]/.test(p.s[0].o)).length;
+function none() {
+  const l = list(), miss = S.run?.miss, k = stuck(); if (!l.length) return k ? '没找到能改的正文，表格里的字不改' : '没找到能改的正文'; if (l.some(([, s]) => s.own)) return '没有改动，全是你的原话';
+  return [`看了 ${S.run?.total || l.length} 句`, miss ? `有 ${miss} 处改法对不上原句，没有换` : '都不用改', k ? `表格里有 ${k} 段没动` : ''].filter(Boolean).join('，');
 }
 function bar() {
   const R = S.run, left = LOCAL && R && !R.on && R.todo.length, late = LOCAL && S.waiting && !R && Date.now() - S.at > 3e5; // 对话里的 AI 五分钟没动静，就让用户在这里改
@@ -175,7 +200,7 @@ function bar() {
   $('track').hidden = LOCAL || S.picking || q > 0 || !n || !downloads;
   if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : '点要改的句子，或者拖着选一段'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
   else if (q) { $('state').textContent = `改了 ${n} 句，${kept()}% 是你的原话，还有 ${q} 处等你定`; $('next').textContent = '下一处'; $('next').disabled = false; $('next').hidden = false; }
-  else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : '没有需要改的地方'; $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
+  else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : none(); $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
   if (S.msg) $('state').textContent = S.msg;
 }
 /* ---------- 换卡片、收卡片都慢慢来：看得清改的是哪一句 ---------- */
@@ -183,7 +208,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)'), EASE = { duration: 3
 const room = () => [document.querySelector('.top').offsetHeight + 12, innerHeight - $('bar').offsetHeight - 12]; // 顶栏和底栏之间
 // f 里重画。这句的卡片还在，就从旧的高度变到新的；没了，就把旧的放回去收拢
 function fold(k, f) {
-  const box = () => k && $('doc').children[k.split('-')[0]], cards = () => [...box()?.querySelectorAll(':scope>.card') || []], old = cards(), i = old.findIndex(c => c.dataset.card === k), was = old[i], h = was?.offsetHeight, y = k && line(k)?.getClientRects()[0]?.top;
+  const box = () => k && slot(k.split('-')[0]), cards = () => [...box()?.querySelectorAll(':scope>.card') || []], old = cards(), i = old.findIndex(c => c.dataset.card === k), was = old[i], h = was?.offsetHeight, y = k && line(k)?.getClientRects()[0]?.top;
   f(); const y2 = k && line(k)?.getClientRects()[0]?.top; if (y > 0 && y < innerHeight && y2 !== y) scrollBy({ top: y2 - y, behavior: 'instant' }); // 这句留在原处，别跟着跳
   if (!was || was.isConnected || calm.matches) return Promise.resolve();
   const now = cards(), el = now.find(c => c.dataset.card === k);
@@ -297,18 +322,25 @@ async function wish(k, say) {
 }
 const marksOf = t => (t.match(/⟦\d+⟧/g) || []).join();
 /* ---------- 拖着选几句，一起改 ---------- */
+const hit = (r, el) => { if (!r.intersectsNode(el)) return false; const x = document.createRange(); x.selectNodeContents(el); if (r.compareBoundaryPoints(Range.START_TO_START, x) > 0) x.setStart(r.startContainer, r.startOffset); if (r.compareBoundaryPoints(Range.END_TO_END, x) < 0) x.setEnd(r.endContainer, r.endOffset); return !!x.toString().trim(); }; // 真选到了里面的字
 function grabbed() { // 选中的字落在哪几句里
   const g = getSelection(); if (!S || !g.rangeCount || g.isCollapsed || !$('doc').contains(g.anchorNode) || g.anchorNode.parentElement?.closest('.card')) return []; const r = g.getRangeAt(0);
-  return [...$('doc').querySelectorAll('.s.tap')].filter(el => { if (!r.intersectsNode(el)) return false; const x = document.createRange(); x.selectNodeContents(el); if (r.compareBoundaryPoints(Range.START_TO_START, x) > 0) x.setStart(r.startContainer, r.startOffset); if (r.compareBoundaryPoints(Range.END_TO_END, x) < 0) x.setEnd(r.endContainer, r.endOffset); return !!x.toString().trim(); }).map(el => el.dataset.k).filter(k => get(k).n.trim());
+  return [...$('doc').querySelectorAll('.s.tap')].filter(el => hit(r, el)).map(el => el.dataset.k).filter(k => get(k).n.trim());
+}
+// 选到的全是不能改的字：说一声是什么，不能没反应
+const FIXED = { title: '题目不改', head: '标题不改', ref: '参考文献不改', note: '图表名不改', cell: '表格里的字不改', fixed: '目录到 Word 里更新' };
+function locked() {
+  const g = getSelection(); if (!g.rangeCount || !g.toString().trim() || !$('doc').contains(g.anchorNode) || g.anchorNode.parentElement?.closest('.card')) return ''; const r = g.getRangeAt(0);
+  const l = new Set((drawn.get($('doc'))?.at || []).flatMap((el, a) => hit(r, el) ? FIXED[S.paras[a].type] || [] : [])); return l.size > 1 ? '这里的字不改' : [...l][0] || '';
 }
 let down = false, dragged = false, soon = 0;
 function offer() { // 选完字，旁边出来一个按钮；不点它，选中的字照样能复制
-  const ks = down || busy || S?.picking || !can() ? [] : grabbed(), one = ks.length === 1 && (open === ks[0] || get(ks[0]).ask && !get(ks[0]).own); $('grab').hidden = !ks.length || one; if ($('grab').hidden) return;
-  $('grab').textContent = ks.length > 1 ? `改这 ${ks.length} 句` : '改这一句'; const l = [...getSelection().getRangeAt(0).getClientRects()].filter(x => x.width > 1), z = l.at(-1), [, lo] = room(), w = $('grab').offsetWidth, h = $('grab').offsetHeight, box = $('work').getBoundingClientRect(); if (!z) return void ($('grab').hidden = true);
+  const ks = down || busy || S?.picking || !can() ? [] : grabbed(), one = ks.length === 1 && (open === ks[0] || get(ks[0]).ask && !get(ks[0]).own); const no = ks.length || down || busy || !S || !can() ? '' : locked(); $('grab').hidden = !ks.length && !no || one; $('grab').disabled = !!no; if ($('grab').hidden) return;
+  $('grab').textContent = no || (ks.length > 1 ? `改这 ${ks.length} 句` : '改这一句'); const l = [...getSelection().getRangeAt(0).getClientRects()].filter(x => x.width > 1), z = l.at(-1), [, lo] = room(), w = $('grab').offsetWidth, h = $('grab').offsetHeight, box = $('work').getBoundingClientRect(); if (!z) return void ($('grab').hidden = true);
   Object.assign($('grab').style, { left: scrollX + Math.max(box.left + 8, Math.min(z.right - w / 2, box.right - w - 8)) + 'px', top: scrollY + (z.bottom + 8 + h > lo ? Math.max(l[0].top - h - 8, room()[0]) : z.bottom + 8) + 'px' });
 }
 document.addEventListener('selectionchange', () => { clearTimeout(soon); soon = setTimeout(offer, 120); });
-addEventListener('mousedown', e => { down = e.button === 0; dragged = false; document.body.classList.toggle('drag', !!e.target.closest?.('#doc')); }); addEventListener('mouseup', () => { down = false; document.body.classList.remove('drag'); dragged = !getSelection().isCollapsed; if (dragged && S?.picking) mark(grabbed()); else offer(); });
+addEventListener('mousedown', e => { down = e.button === 0; dragged = false; document.body.classList.toggle('drag', !!e.target.closest?.('#doc')); }); addEventListener('mouseup', () => { down = false; document.body.classList.remove('drag'); dragged = !getSelection().isCollapsed; const ks = dragged && S?.picking ? grabbed() : []; if (ks.length) mark(ks); else offer(); });
 function mark(ks) { if (!ks.length || busy) return; const on = ks.some(k => !get(k).mark); for (const k of ks) get(k).mark = on; getSelection().removeAllRanges(); draw(); } // 开始前先划：拖过的都划上，再拖一次就取消
 function group(ks) {
   const was = sel ? spotOf() : open; getSelection().removeAllRanges(); $('grab').hidden = true; if (ks.length === 1) { sel = null; open = ks[0]; just = pending = writing = null; fold(was, draw); rise(open); input(open)?.focus({ preventScroll: true }); return; }
@@ -320,7 +352,7 @@ async function part(say) {
     if (LOCAL) { await sync(); r = await call('part', { ids: ks, text: q }); } else { await polish(ks, S.req + (q ? `\n作者对这几句的要求：${q}` : '')); r = { changed: ks.filter(k => get(k).n !== old.get(k).n), asked: ks.filter(k => get(k).ask && !old.get(k).ask) }; }
   } catch (e) { err = LOCAL ? e.message : fail(e); }
   const mine = sel?.ks === ks; if (LOCAL) await sync().then(() => pull(true)).catch(() => {}); busy = ''; const ch = ks.filter(k => get(k).n !== old.get(k).n).map(k => [k, old.get(k)]);
-  if (mine) { sel = { ks, q, halt: sel.halt, say: r.say, changed: ch, asked: r.asked, err }; if (err) drafts.set('sel', q); else drafts.delete('sel'); } fold(mine ? spotOf() : null, () => draw(ch.map(x => x[0]))).then(() => mine && sel && whole(spotOf())); if (mine) { if (q) input('sel')?.focus({ preventScroll: true }); }
+  if (mine) { sel = { ks, q, halt: sel.halt, say: r.say, changed: ch, asked: r.asked, miss: r.miss, err }; if (err) drafts.set('sel', q); else drafts.delete('sel'); } fold(mine ? spotOf() : null, () => draw(ch.map(x => x[0]))).then(() => mine && sel && whole(spotOf())); if (mine) { if (q) input('sel')?.focus({ preventScroll: true }); }
 }
 $('grab').onmousedown = e => e.preventDefault(); $('grab').onclick = () => { const ks = grabbed(); if (ks.length) group(ks); };
 async function save(tracked) {
@@ -383,8 +415,8 @@ function tip() { const demo = $('draft').value.trim() === EXAMPLE.draft && $('re
 $('draft').oninput = $('req').oninput = tip;
 /* ---------- 看到哪、点了哪几句：回来时还在那里 ---------- */
 const spot = LOCAL && 'trueink-' + LOCAL.job; let later = 0;
-function leave() { if (!spot || !S) return; const all = [...$('doc').children], i = all.findIndex(e => e.getBoundingClientRect().bottom > 0); try { localStorage.setItem(spot, JSON.stringify({ i, y: all[i]?.getBoundingClientRect().top || 0, clean: !see, marks: S.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : [] })); } catch { /* 浏览器不让存就算了 */ } }
-function back() { let m; try { m = JSON.parse(localStorage.getItem(spot)); } catch { /* 没存过 */ } if (!m) return; see = !m.clean; if (S.picking) for (const [k, s] of list()) if (m.marks?.includes(k)) s.mark = true; draw(); const el = $('doc').children[m.i]; if (el && (m.i || m.y < 0)) scrollBy(0, el.getBoundingClientRect().top - m.y); }
+function leave() { if (!spot || !S) return; const all = drawn.get($('doc'))?.at || [], i = all.findIndex(e => e.getBoundingClientRect().bottom > 0); try { localStorage.setItem(spot, JSON.stringify({ i, y: all[i]?.getBoundingClientRect().top || 0, clean: !see, marks: S.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : [] })); } catch { /* 浏览器不让存就算了 */ } }
+function back() { let m; try { m = JSON.parse(localStorage.getItem(spot)); } catch { /* 没存过 */ } if (!m) return; see = !m.clean; if (S.picking) for (const [k, s] of list()) if (m.marks?.includes(k)) s.mark = true; draw(); const el = slot(m.i); if (el && (m.i || m.y < 0)) scrollBy(0, el.getBoundingClientRect().top - m.y); }
 if (LOCAL) { addEventListener('scroll', () => { clearTimeout(later); later = setTimeout(leave, 250); }, { passive: true }); addEventListener('pagehide', leave); $('doc').addEventListener('click', () => setTimeout(leave)); }
 /* ---------- 本机版：状态存在本机服务里 ---------- */
 let sent = '', posts = 0, known = null;

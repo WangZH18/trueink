@@ -128,14 +128,14 @@ export async function askPart({ s, ids, text, req, ask, signal, put }) {
 }
 // 对着全文看一条要求。能数的程序先数好，模型自己数不准
 export async function askCheck(ask, s, rule, signal) {
-  const count = l => (read(l).match(/\p{Script=Han}|[A-Za-z0-9]+(?:[.'’-][A-Za-z0-9]+)*/gu) || []).length, of = t => s.paras.filter(p => p.type === t), kind = k => s.paras.reduce((n, p) => n + (p.things || []).filter(x => x.kind === k).length, 0), full = read(s.paras);
+  const count = l => (read(l).match(/\p{Script=Han}|[A-Za-z0-9]+(?:[.'’-][A-Za-z0-9]+)*/gu) || []).length, of = t => s.paras.filter(p => p.type === t), kind = k => s.paras.reduce((n, p) => n + (p.things || []).filter(x => x.kind === k).length, 0), full = read(s.paras), tables = new Set(s.paras.filter(p => p.cell).map(p => p.cell.id)); for (const p of s.paras) if (p.cell && !['cell', 'blank'].includes(p.type)) tables.delete(p.cell.id); // 只用来装正文的不算表格
   const r = await askJSON(ask, `作者的文章有一条要求要核对。对照下面的文字，说清现在符不符合、差多少、是哪一段哪一句。
 ${HONEST}
 <这条要求>
 ${rule.text}${rule.look ? `\n${rule.look}` : ''}
 </这条要求>
 <程序数出来的>
-题目 ${count(of('title').slice(0, 1))} 字，正文约 ${count(of('p'))} 字，参考文献 ${of('ref').length} 条，图 ${kind('图')} 张，表格 ${new Set(s.paras.filter(p => p.cell).map(p => p.cell.id)).size} 个
+题目 ${count(of('title').slice(0, 1))} 字，正文约 ${count(of('p'))} 字，参考文献 ${of('ref').length} 条，图 ${kind('图')} 张，表格 ${tables.size} 个
 </程序数出来的>
 <文章>
 ${full.length > FULL ? full.slice(0, FULL) + '\n……（后面太长，没有给你。没看到的地方直说没看到）' : full}

@@ -20,7 +20,7 @@
 | `models.mjs`、`platform.mjs` | 调用用户自己的模型。只有这里碰 AI；`platform.mjs` 在电脑上找 `claude`、`codex` |
 | `polish.mjs` | 页面自己改时的提示词（包括去 AI 腔、改一句、改一段、问一句）、分批、断了接着改 |
 | `web/home.html` | 首页：新建、选模型、全部论文、回收站 |
-| `docx.mjs` | 读写 Word。只替换文字，别的字节原样留着 |
+| `docx.mjs` | 读写 Word。只替换文字，别的字节原样留着。哪些表格格子里装的是正文，也在这里认 |
 | `source.mjs` | Markdown、纯文本共用：记位置、只换字、改完再读一遍核对、GBK 编码 |
 | `md.mjs`、`txt.mjs` | 各格式怎么认出正文。不认得的一律留在原处不改 |
 | `sheet.mjs` | 存成 Excel 表，修改记录用 |
@@ -31,6 +31,7 @@
 | `web/check.js` | 判断意思有没有变、哪些句子像 AI 写的，页面和命令行共用 |
 | `web/word.js`、`web/example.js` | 改动对比；网页版 demo 的例子和导出 |
 | `test/gates.mjs` | 过关测试，按顺序，一关不过就停 |
+| `test/form.mjs`、`test/make-form.mjs` | 正文放在表格格子里的模板：该改的能改，数据表不动。文档是现编的 |
 | `test/ai.mjs` | 去 AI 腔：哪些句子像 AI 写的，提示词说清楚没有 |
 | `test/rules.mjs` | 学校的要求：没满足、要核对、已满足分得对不对 |
 | `test/flow.mjs` | 从打开到存成 Word 走一遍 |

@@ -5,6 +5,6 @@
   "type": "module",
   "license": "MIT",
   "bin": { "trueink": "trueink.mjs" },
-  "scripts": { "test": "node test/gates.mjs && node test/formats.mjs && node test/ai.mjs && node test/rules.mjs && node test/flow.mjs && node test/desk.mjs" },
+  "scripts": { "test": "node test/gates.mjs && node test/form.mjs && node test/formats.mjs && node test/ai.mjs && node test/rules.mjs && node test/flow.mjs && node test/desk.mjs" },
   "engines": { "node": ">=18" }
 }

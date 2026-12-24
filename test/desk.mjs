@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openDocx } from '../docx.mjs';
+import { form } from './make-form.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), APP = path.join(HERE, '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trueink-desk-')), PORT = 4900 + process.pid % 500, HOME = path.join(tmp, 'home');
 const url = `http://127.0.0.1:${PORT}`, seen = path.join(tmp, 'seen.txt'), mode = path.join(tmp, 'mode.txt'), setMode = m => fs.writeFileSync(mode, m); setMode('ok');
 // 假模型：看懂提示词里的编号，把“现在”改成“目前”；第 19 段提问
@@ -18,7 +19,7 @@ const brain = `const reply = p => {
   if (p.includes('<这一句>')) return asking ? '{"say":"原句太口语。","to":""}' : '好的：{"say":"短了一点。","to":"改短了。"}';
   if (told) { const l = [...p.split('<句子>')[1].split('</句子>')[0].matchAll(/^(\\d+-\\d+)\\t([^\\t\\n]*)/gm)]; return JSON.stringify(asking ? { say: '这几句讲的是背景。', edits: [] } : { say: '都短了。', edits: l.map(x => ({ id: x[1], to: /编数字/.test(told) ? x[2] + '共 999 人。' : '短：' + x[2], why: '更短' })) }); }
   const list = [...p.split('<句子>')[1].matchAll(/^(\\d+-\\d+)\\t([^\\t\\n]*)/gm)];
-  return '\`\`\`json\\n' + JSON.stringify({ edits: [...list.filter(x => x[2].includes('现在')).map(x => ({ id: x[1], to: x[2].replace('现在', '目前'), why: '书面语' })), { id: '999-0', to: '乱写的编号' }], asks: list.filter(x => x[1] === '19-0').map(x => ({ id: x[1], q: '怎么来的？', options: [{ label: '食堂给的', to: x[2] + '由食堂提供。' }] })) }) + '\\n\`\`\`';
+  return '\`\`\`json\\n' + JSON.stringify({ edits: [...list.filter(x => x[2].includes('现在')).map(x => ({ id: x[1], to: x[2].replace('现在', '目前').replace(/⟦\\d+⟧(?=.*弄丢)/, ''), why: '书面语' })), { id: '999-0', to: '乱写的编号' }], asks: list.filter(x => x[1] === '19-0').map(x => ({ id: x[1], q: '怎么来的？', options: [{ label: '食堂给的', to: x[2] + '由食堂提供。' }] })) }) + '\\n\`\`\`';
 };`;
 const cliFake = kind => { const f = path.join(tmp, kind + '.cjs'); fs.writeFileSync(f, `const fs = require('fs'); ${brain}
 const a = process.argv.slice(2); if (a.includes('--help')) { console.log('--safe-mode --ephemeral --skip-git-repo-check --sandbox --output-last-message'); process.exit(0); }
@@ -121,6 +122,18 @@ await step('以前放进来的 PDF、LaTeX 还在：能看、能接着改、能�
   const j = await make({ model: 'claude' }); await settled(j); const f = path.join(HOME, j, 'state.json'), t = JSON.parse(fs.readFileSync(f)); fs.renameSync(path.join(HOME, j, 'original.docx'), path.join(HOME, j, 'original.pdf')); fs.writeFileSync(f, JSON.stringify({ ...t, ext: '.pdf', name: '旧的.pdf', file: path.join(HOME, j, '旧的.pdf') }));
   assert.ok((await get('/api/projects')).list.some(x => x.job === j && x.name === '旧的.pdf')); assert.match(line(await get('/api/' + j), '3-0').n, /^目前/); assert.equal((await post(`/api/${j}/wish`, { id: '3-0', text: '短' })).to, '改短了。'); assert.match((await post(`/api/${j}/export`)).error, /\.pdf[^]*复制全文/); assert.ok(fs.existsSync((await post(`/api/${j}/log`)).file));
 });
+const formed = form().toString('base64'), find = (s, t) => s.paras.findIndex(p => p.s.some(x => x.o.includes(t)));
+await step('正文放在表格格子里的模板：照样整篇润色、选一段改、存回 Word；数据表不动', async () => {
+  const j = await make({ data: formed, model: 'claude' }), s = await settled(j), k = find(s, '现在食堂中午'); assert.match(s.paras[k].s[0].n, /^目前食堂/); assert.equal(s.paras[find(s, '窗口数量一直不变')].type, 'cell'); const r = await post(`/api/${j}/part`, { ids: [`${k}-1`, `${k}-2`], text: '短一点' }); assert.deepEqual(r.changed, [`${k}-1`, `${k}-2`], r.error);
+  const f = await post(`/api/${j}/export`), v = openDocx(fs.readFileSync(f.file)).view; assert.deepEqual(f.refused, []); assert.match(v[k].s[0].o, /^目前食堂/); assert.match(v[k].s[1].o, /^短：我调查/); assert.match(v[find(s, '窗口数量一直不变')].s[0].o, /但是现在高峰期/);
+});
+await step('以前放进来的这种模板：打开就能改格子里的字，外面改过的还在；原来说没得改的，能接着改', async () => {
+  const j = await make({ data: formed, model: 'claude' }), s = await settled(j), f = path.join(HOME, j, 'state.json'), t = JSON.parse(fs.readFileSync(f)), k = find(s, '现在食堂中午'), out = find(s, '现在这一段'); assert.match(s.paras[out].s[0].n, /^目前/);
+  delete t.cells; t.paras = t.paras.map(p => p.cell ? { type: 'cell', things: p.things, cell: { id: p.cell.id, row: p.cell.row, col: p.cell.col }, s: p.s.length ? [{ o: p.s.map(x => x.o).join(''), n: p.s.map(x => x.o).join('') }] : [] } : p); t.run.total = t.run.done = t.paras.filter(p => p.type === 'p').length; fs.writeFileSync(f, JSON.stringify(t)); // 像旧版存的那样
+  let n = await get('/api/' + j); assert.equal(n.paras[k].type, 'p'); assert.equal(n.paras[k].s.length, 3); assert.equal(n.paras[k].al, 'left'); assert.match(n.paras[out].s[0].n, /^目前/); assert.ok(n.run.todo.includes(`${k}-0`) && !n.run.todo.includes(`${out}-0`)); assert.equal(n.run.total, n.run.done + n.run.todo.length);
+  await post(`/api/${j}/run`); n = await until(j, x => !x.run.on && !x.run.todo.length); assert.match(n.paras[k].s[0].n, /^目前食堂/); assert.equal((await get('/api/' + j)).rev, n.rev, '只换一次');
+});
+await step('模型的改法用不上的，记下有几处，页面才说得清为什么没改', async () => { const j = await make({ name: 'a.md', data: Buffer.from('# 题目\n\n现在用 $x$ 表示人数，公式弄丢了。这一句没有问题。\n').toString('base64'), model: 'claude' }), s = await settled(j); assert.equal(s.paras[1].s[0].n, s.paras[1].s[0].o); assert.equal(s.run.miss, 2, '一处弄丢公式，一处编号对不上'); const r = await post(`/api/${j}/part`, { ids: ['1-0'] }); assert.deepEqual(r.changed, []); assert.equal(r.miss, 2); });
 await step('放错格式，页面说得清怎么办', async () => { const w = (await get('/api/settings')).why; assert.match(w['.doc'], /另存为/); for (const [n, t] of [['a.doc', /另存为 \.docx/], ['a.pdf', /Word 原稿/], ['a.tex', /只能改 Word/]]) assert.match((await post('/api/projects', { name: n, data, model: 'claude' })).error, t); assert.match((await post('/api/projects', { name: 'a.docx', data, reqName: '要求.pdf', reqData: data, model: 'claude' })).error, /要求/); });
 await step('改的时候能停；服务重开后能接着改', async () => {
   setMode('hang'); const j = await make({ model: 'claude' }); await until(j, s => s.run?.on); await post(`/api/${j}/stop`); let s = await until(j, x => !x.run.on); assert.ok(s.run.todo.length); assert.ok(!s.run.error);

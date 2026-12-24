@@ -52,6 +52,8 @@ export function readBody(xml, styles = {}) {
   const re = /<!--[\s\S]*?-->|<(\/?)([\w:.-]+)([^>]*?)(\/?)>/g, paras = [], links = {};
   let m, p = null, run = null, field = 0, inResult = 0, table = null, tables = 0;
   const tcs = []; // 表格可以套表格
+  // 这一段在哪个格子里：col 是从第几列起，span 占几列，vm 是和上面的格子合并的，w 是各列多宽（百分比），up 是外面那层格子
+  const spot = t => { const g = t.grid, sum = g.reduce((a, b) => a + b, 0), w = sum ? g.slice(t.col, t.col + t.span).map(x => Math.round(x / sum * 1000) / 10) : []; return { id: t.id, row: t.row, col: t.col, ...(t.span > 1 ? { span: t.span } : {}), ...(t.vm ? { vm: 1 } : {}), ...(w.length === t.span ? { w } : {}), ...(t.up ? { up: t.up } : {}) }; };
   const skipTo = (name, from) => { // 跳过整个元素，返回结束位置
     const r = new RegExp(`<(/?)${name}(?=[\\s>/])([^>]*?)(/?)>`, 'g'); r.lastIndex = from; let d = 0, x;
     while ((x = r.exec(xml))) { if (x[3]) { if (!d) return r.lastIndex; } else if (x[1]) { if (!--d) return r.lastIndex; } else d++; }
@@ -61,18 +63,23 @@ export function readBody(xml, styles = {}) {
   while ((m = re.exec(xml))) {
     const [all, close, name, rest, self] = m, at = m.index;
     if (!name) continue;
-    if (name === 'w:tbl') { if (close) table = tcs.pop() ?? null; else { tcs.push(table); table = { id: tables++, row: -1, col: -1 }; } continue; }
-    if (name === 'w:tr' && !close) { if (table) { table.row++; table.col = -1; } continue; }
-    if (name === 'w:tc' && !close) { if (table) table.col++; continue; }
+    if (name === 'w:tbl') { if (close) table = tcs.pop() ?? null; else { tcs.push(table); table = { id: tables++, row: -1, col: 0, next: 0, span: 1, grid: [], style: '', up: table && spot(table) }; } continue; }
+    if (name === 'w:tr' && !close) { if (table) { table.row++; table.next = 0; } continue; }
+    if (name === 'w:tc' && !close) { if (table) { table.col = table.next++; table.span = 1; table.vm = false; } continue; }
+    if (/^w:(tblPr|tblGrid|trPr|tcPr)$/.test(name) && !self && !close) {
+      const end = skipTo(name, at), t = xml.slice(at, end).replace(/<w:tcPrChange[\s\S]*/, ''), val = n => attr((t.match(new RegExp(`<w:${n}[^>]*>`)) || [''])[0], 'w:val'); re.lastIndex = end; if (!table) continue;
+      if (name === 'w:tblPr') table.style = val('tblStyle') || ''; else if (name === 'w:tblGrid') table.grid = [...t.replace(/<w:tblGridChange[\s\S]*/, '').matchAll(/<w:gridCol[^>]*>/g)].map(x => +attr(x[0], 'w:w') || 0); else if (name === 'w:trPr') table.next = +val('gridBefore') || 0;
+      else { table.span = Math.max(1, +val('gridSpan') || 1); table.next = table.col + table.span; const v = t.match(/<w:vMerge[^>]*>/); table.vm = !!v && !/"restart"/.test(v[0]); } continue;
+    }
     if (name === 'w:p' && !self) {
       if (close) { if (p) { p.end = re.lastIndex; paras.push(p); p = null; } }
-      else p = { start: at, atoms: [], style: '', level: null, field: field > 0, cell: table && { ...table } };
+      else p = { start: at, atoms: [], style: '', level: null, field: field > 0, cell: table && spot(table), look: ['', '', table?.style] };
       continue;
     }
     if (close) { if (name === 'w:r') run = null; continue; }
     if (name === 'w:pPr' && !self && p) {
       const end = skipTo(name, at), t = xml.slice(at, end); p.style = attr((t.match(/<w:pStyle[^>]*>/) || [''])[0], 'w:val') || '';
-      const lv = attr((t.match(/<w:outlineLvl[^>]*>/) || [''])[0], 'w:val'); p.level = lv != null ? +lv : styles[p.style]?.level ?? null; re.lastIndex = end; continue;
+      const lv = attr((t.match(/<w:outlineLvl[^>]*>/) || [''])[0], 'w:val'); p.level = lv != null ? +lv : styles[p.style]?.level ?? null; p.look = [...lookOf(t), p.look[2]]; re.lastIndex = end; continue;
     }
     if (name === 'w:r') { run = { up: false }; continue; }
     if (name === 'w:rPr' && run && !self) { const end = skipTo(name, at); run.up = /<w:vertAlign[^>]*w:val="(super|sub)script"/.test(xml.slice(at, end)); re.lastIndex = end; continue; }
@@ -100,6 +107,8 @@ export function readBody(xml, styles = {}) {
   }
   return paras;
 }
+// 对齐和首行缩进：段落自己写的 → 段落样式 → 表格样式，都没写就是靠左
+const lookOf = x => { const t = x.replace(/<w:pPrChange[\s\S]*/, ''), i = (t.match(/<w:ind[^>]*>/) || [''])[0], n = attr(i, 'w:firstLineChars') ?? attr(i, 'w:firstLine'); return [{ center: 'center', right: 'right', end: 'right', left: 'left', start: 'left', both: 'left', distribute: 'left' }[attr((t.match(/<w:jc [^>]*>/) || [''])[0], 'w:val')] || '', n != null ? +n > 0 : /w:hanging/.test(i) ? false : '']; };
 const plain = s => [...s.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(x => decode(x[1]).join('')).join('');
 
 function readStyles(xml) {
@@ -107,7 +116,8 @@ function readStyles(xml) {
   for (const m of xml.matchAll(/<w:style [\s\S]*?<\/w:style>/g)) {
     const id = attr(m[0].slice(0, m[0].indexOf('>') + 1), 'w:styleId'), name = attr((m[0].match(/<w:name[^>]*>/) || [''])[0], 'w:val') || '', lv = attr((m[0].match(/<w:outlineLvl[^>]*>/) || [''])[0], 'w:val');
     const h = name.match(/^heading (\d)|^标题 ?(\d)/i);
-    if (id) out[id] = { name, level: lv != null ? +lv : h ? +(h[1] || h[2]) - 1 : null };
+    if (id) out[id] = { name, level: lv != null ? +lv : h ? +(h[1] || h[2]) - 1 : null, look: lookOf((m[0].match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0]), base: attr((m[0].match(/<w:basedOn[^>]*>/) || [''])[0], 'w:val') };
+    if (id && /w:type="paragraph"/.test(m[0].slice(0, m[0].indexOf('>'))) && /w:default="(1|true)"/.test(m[0].slice(0, m[0].indexOf('>')))) out[''] = { ...out[id], base: id };
   }
   return out;
 }
@@ -116,27 +126,42 @@ function readStyles(xml) {
 export function openDocx(buf) {
   const files = readZip(buf), get = n => files.find(f => f.name === n), main = get('word/document.xml');
   if (!main) throw new Error('这个文件里没有 Word 正文');
-  const xml = unpack(main).toString('utf8'), styles = get('word/styles.xml') ? readStyles(unpack(get('word/styles.xml')).toString('utf8')) : {};
-  const paras = readBody(xml, styles); let refs = false, first = true;
+  const xml = unpack(main).toString('utf8'), styles = get('word/styles.xml'); return { files, xml, ...viewOf(xml, styles ? unpack(styles).toString('utf8') : '') };
+}
+export function viewOf(xml, styleXml) { // 只读文字，不碰压缩包
+  const styles = readStyles(styleXml), paras = readBody(xml, styles), refs = new Set(); let first = true; // refs 是读到了参考文献的格子，表格外面记成 ''
+  for (const p of paras) { p.things = []; p.text = ''; for (const a of p.atoms) { if (a.c !== undefined) p.text += a.c; else { p.things.push({ kind: a.kind, label: a.label }); p.text += `⟦${p.things.length}⟧`; } } p.bare = p.text.replace(/⟦\d+⟧/g, '').trim(); }
+  const body = bodyCells(paras), look = (p, n) => { const up = id => { for (let k = 0, s = styles[id]; s && k < 12; k++, s = styles[s.base]) if (s.look[n] !== '') return s.look[n]; return ''; }; return [p.look[n], up(p.style), n ? '' : up(p.look[2])].find(x => x !== ''); };
   const out = paras.map((p, i) => {
-    const things = []; let text = '';
-    for (const a of p.atoms) { if (a.c !== undefined) text += a.c; else { things.push({ kind: a.kind, label: a.label }); text += `⟦${things.length}⟧`; } }
-    const bare = text.replace(/⟦\d+⟧/g, '').trim(), stop = /[。！？!?；;]$/.test(bare), name = styles[p.style]?.name || '';
+    const { things, text, bare } = p, stop = /[。！？!?；;]$/.test(bare), name = styles[p.style]?.name || '', at = keyOf(p.cell);
     let type = 'p';
     if (p.field || /^toc|目录/i.test(name)) type = 'fixed';
-    else if (p.cell) type = 'cell';
+    else if (p.cell && !body.has(at) || p.cell && FORM.test(bare)) type = 'cell';
     else if (!bare) type = 'blank';
-    else if (/^参\s*考\s*文\s*献/.test(bare) && bare.length < 10) { type = 'head'; refs = true; }
-    else if (/^(title|标题)$/i.test(name) || (first && bare.length < 60 && !stop && p.level == null)) type = 'title';
-    else if (p.level != null && p.level < 9 && !(stop && bare.length > 40)) { type = 'head'; refs = false; } // 正文错用了标题样式的，还当正文
-    else if (refs || /^\[\d+\]/.test(bare)) type = 'ref';
+    else if (/^参\s*考\s*文\s*献/.test(bare) && bare.length < 10) { type = 'head'; refs.add(at); }
+    else if (/^(title|标题)$/i.test(name) || (first && !p.cell && bare.length < 60 && !stop && p.level == null)) type = 'title';
+    else if (p.level != null && p.level < 9 && !(stop && bare.length > 40)) { type = 'head'; refs.delete(at); } // 正文错用了标题样式的，还当正文
+    else if (refs.has(at) || /^\[\d+\]/.test(bare)) type = 'ref';
     else if (/^caption|题注/i.test(name) || (/^(图|表|Figure|Table)\s*\d/i.test(bare) && !stop && bare.length < 80)) type = 'note';
     else if (bare.length < 40 && !stop && /^(第.{1,3}[章节]|[一二三四五六七八九十]+、|[（(][一二三四五六七八九十]+[)）]|\d+(\.\d+)*[\s、.])/.test(bare)) type = 'head';
     if (bare && type !== 'fixed') first = false;
     const s = type === 'p' ? split(text) : text ? [text] : [];
-    return { type, things, cell: p.cell, s: s.map((o, k) => ({ id: `${i}-${k}`, o })) };
+    return { type, things, cell: p.cell, ...(p.cell ? { al: look(p, 0) || 'left', ...(look(p, 1) ? { ind: 1 } : {}) } : {}), s: s.map((o, k) => ({ id: `${i}-${k}`, o })) };
   });
-  return { files, xml, paras, view: out };
+  return { paras, view: out };
+}
+// 哪些格子里装的是正文。开题报告、文献综述的模板常把整篇文章放在一个大格子里，这种照样改；数据表、短格子、签字栏不动
+const keyOf = c => c ? `${c.id}.${c.row}.${c.col}` : '', FORM = /年[\s\u3000]+月[\s\u3000]+日|(签名|签字|签章|盖章)[\s\u3000]*[：:]/;
+const sizeOf = t => (t.match(/\p{Script=Han}/gu) || []).length + (t.match(/[A-Za-z]+/g) || []).length * 2;
+function bodyCells(paras) {
+  const cells = new Map(), last = new Map(), named = new Set(), met = new Set(), rows = new Map();
+  for (const { cell, bare } of paras) {
+    for (let c = cell; c; c = c.up) if (!met.has(c.id)) { met.add(c.id); if (/^(续?表|附表|Table|Tab\.)\s*[\d一二三四五六七八九十A-Z]/i.test(last.get(keyOf(c.up)) || '')) named.add(c.id); } // 上面写着“表 1”的
+    if (!bare) continue; const k = keyOf(cell); last.set(k, bare.length < 80 ? bare : ''); if (!cell) continue;
+    const x = cells.get(k) || cells.set(k, { cell, all: 0, top: 0, n: 0 }).get(k); if (!/[。！？；]|[.!?;](\s|$)/.test(bare)) continue; const n = sizeOf(bare); x.all += n; x.top = Math.max(x.top, n); if (n >= 15) x.n++;
+  }
+  const like = [...cells].filter(([, x]) => x.top >= 50 || x.n > 1 && x.all >= 60); for (const [, { cell }] of like) { const r = `${cell.id}.${cell.row}`; rows.set(r, (rows.get(r) || 0) + 1); }
+  return new Set(like.filter(([, { cell, all }]) => all >= 300 || !named.has(cell.id) && rows.get(`${cell.id}.${cell.row}`) < 2).map(([k]) => k)); // 有表名的、一行里并排好几格都是长句的，是数据表；除非长得只能是正文
 }
 // 断句：引号、括号跟着前一句；Fig. 1、et al. 里的点不算句号；占位符不拆开
 export function split(text) {

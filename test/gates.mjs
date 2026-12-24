@@ -34,9 +34,9 @@ const GATES = [
     assert.equal(bones(out.xml), bones(doc.xml));
     const b = readZip(out.buffer); readZip(src).forEach((f, i) => f.name === 'word/document.xml' || assert.ok(unpack(f).equals(unpack(b[i])), f.name));
   }],
-  ['表格：每个格子都不变', () => {
-    const a = every(doc.xml, 'w:tbl'), b = every(out.xml, 'w:tbl'); if (!mine) assert.ok(a.length); assert.deepEqual(b, a);
-    return `${a.length} 个`;
+  ['表格：行、列、边框不变；数据、短格子一个字节不动，只有格子里的正文会改', () => {
+    const a = every(doc.xml, 'w:tbl'), b = every(out.xml, 'w:tbl'), cut = (x, p) => x.slice(p.start, p.end); if (!mine) { assert.ok(a.length); assert.deepEqual(b, a); } assert.deepEqual(b.map(bones), a.map(bones));
+    doc.view.forEach((v, i) => v.cell && v.type !== 'p' && assert.equal(cut(out.xml, back.paras[i]), cut(doc.xml, doc.paras[i]))); return `${new Set(doc.view.filter(v => v.cell).map(v => v.cell.id)).size} 个`;
   }],
   ['图片：位置、大小、文件都不变', () => {
     const a = every(doc.xml, 'w:drawing'), b = every(out.xml, 'w:drawing'); if (!mine) assert.ok(a.length); assert.deepEqual(b, a); return `${a.length} 张`;
