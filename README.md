@@ -19,12 +19,6 @@
   <img src="docs/readme/demo.webp" width="840" alt="动图：说一句“润色这篇论文”，改动出现在原文里；拿不准的地方在原句下面提问，定不下来就先问它；不满意的几句拖着选中，说“再短一点”，不喜欢再退回去；最后存成新的 Word。">
 </p>
 
-<!-- 视频放这里。成片出来后，封面存成 docs/readme/video.png，把下面三行的注释去掉，换上 B 站的链接：
-<p align="center">
-  <a href="https://www.bilibili.com/video/BV号"><img src="docs/readme/video.png" width="840" alt="看完整演示"></a>
-</p>
--->
-
 ## 只想改几个病句，它还你一篇新文章
 
 导师让你把论文再改改。你贴给 AI，写上一句“写得像学生一点，别那么重的 AI 味”，它吐回来一整篇。
@@ -201,7 +195,7 @@ node test/formats.mjs "你的论文.md"    # .md 和 .txt 用这个
 - **测不了 AI 率，也不保证能降多少**。它只能把像 AI 写的句子改得顺畅自然，数字以学校的平台为准。
 - **交之前自己再读一遍**。它会查数字、语气、否定词有没有被改掉，但不是每一种意思变化都查得出来。
 
-接下来做什么，见 [ROADMAP.md](ROADMAP.md)。想一起改代码，先读 [AGENTS.md](AGENTS.md)。
+想一起改代码，先读 [AGENTS.md](AGENTS.md)。
 
 ## 致谢
 
