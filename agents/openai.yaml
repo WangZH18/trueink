@@ -1,0 +1,6 @@
+interface:
+  display_name: "TrueInk"
+  short_description: "润色论文，只动该动的地方，拿不准的问你"
+  default_prompt: "用 $trueink 润色这篇论文"
+policy:
+  allow_implicit_invocation: true

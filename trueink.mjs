@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+// TrueInk：命令行和本机服务都在这里。没有第三方依赖，Node 18 以上就能跑。
+//   node trueink.mjs                                        打开首页：新建一篇，或者接着改以前的
+//   node trueink.mjs open <论文> [--req <要求文件>]…        开一份，打开页面，打印任务号；加 --with claude|codex|deepseek|openai|custom 就由页面用那个模型自己改
+//   node trueink.mjs apply <任务号> <改动.json>             把 AI 的改动放进页面
+//   node trueink.mjs status <任务号>                        看用户定了哪些
+//   node trueink.mjs show [任务号]                          重新打开页面（不写就是最近一份）
+//   node trueink.mjs log <任务号>                           把修改记录存成表格，放在论文旁边
+//   node trueink.mjs stop                                   关掉本机服务
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { marks } from './docx.mjs';
+import { formatOf, readable, EXTS } from './formats.mjs';
+import { openModels } from './models.mjs';
+import { polish, askWish, allIds } from './polish.mjs';
+
+const SELF = fileURLToPath(import.meta.url), HERE = path.dirname(SELF), WEB = path.join(HERE, 'web');
+const PORT = +(process.env.TRUEINK_PORT || 4188), HOST = '127.0.0.1', URL0 = `http://${HOST}:${PORT}`;
+const HOME = process.env.TRUEINK_HOME || (() => { try { return fs.readFileSync(path.join(HERE, 'data-home.txt'), 'utf8').trim(); } catch { return ''; } })() || path.join(os.homedir(), '.trueink'); // 数据放哪：安装时可以换
+const models = openModels(HOME);
+const { judge } = createRequire(import.meta.url)('./web/check.js');
+const CODE = String(Math.max(...fs.readdirSync(HERE).filter(f => f.endsWith('.mjs')).map(f => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const die = m => { console.error(m); process.exit(1); };
+const dirOf = job => { if (!/^[\w-]{1,40}$/.test(job || '')) throw new Error('任务号不对'); const d = path.join(HOME, job); if (!fs.existsSync(path.join(d, 'state.json'))) throw new Error('没有这个任务'); return d; };
+const load = job => JSON.parse(fs.readFileSync(path.join(dirOf(job), 'state.json'), 'utf8'));
+const store = (job, s, quiet) => { const f = path.join(HOME, job, 'state.json'); if (!quiet) s.rev = (s.rev || 0) + 1; s.edited = Date.now(); fs.writeFileSync(f + '.tmp', JSON.stringify(s)); fs.renameSync(f + '.tmp', f); };
+// 修改记录：谁、什么时候、把哪句改成了什么。只往后加，不改旧的
+const note = (job, rows) => rows.length && fs.appendFileSync(path.join(HOME, job, 'log.jsonl'), rows.map(r => JSON.stringify({ at: new Date().toISOString(), ...r }) + '\n').join(''));
+const whoOf = (t, n) => n === t.o ? '你改回了原句' : /^你选的/.test(t.why) ? '你选的' : t.why === '你自己写的' ? '你自己写的' : '你确认的';
+const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.paras[a]; return p?.type === 'p' ? p.s[b] : undefined; };
+
+/* ---------- 开一份 ---------- */
+const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
+const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? buf.toString('utf8').replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
+// file 是用户电脑上的论文；从首页拖进来的没有位置，就放在这一篇自己的文件夹里
+function create({ buf, name, file = null, req = '', title = '', some = false, model = null }) {
+  const fmt = formatOf(name), doc = fmt.open(buf, name);
+  const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = (doc.keep?.ext || path.extname(name)).toLowerCase();
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), doc.keep?.buf || buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
+  title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
+  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
+  // 给 AI 看的：编号的句子。占位符是什么写在后面
+  const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
+  fs.writeFileSync(path.join(dir, 'sentences.txt'), lines.join('\n'));
+  return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim() };
+}
+
+/* ---------- 放进 AI 的改动 ---------- */
+// 占位符不对就退回；数字、语气、限制变了，就算 AI 说放心改，也转成提问
+export function merge(state, input) {
+  const back = [], asked = []; let done = 0;
+  const fits = (s, to) => typeof to === 'string' && marks(to) === marks(s.o) && !/[\n\r\t]/.test(to);
+  for (const a of input.asks || []) {
+    const s = sentence(state, a.id); if (!s) { back.push(`${a.id}：没有这一句`); continue; } if (s.own && !input.again) continue;
+    const options = (a.options || []).slice(0, 4).map(o => ({ label: String(o.label || ''), to: String(o.to ?? ''), ...(Array.isArray(o.also) && o.also.length === 2 && o.also.every(x => typeof x === 'string' && x && !/[⟦⟧\n]/.test(x)) ? { also: o.also } : {}) })).filter(o => o.label && (fits(s, o.to) || (o.to === '' && !marks(s.o))));
+    if (!a.q || !options.length) { back.push(`${a.id}：提问要有 q 和至少一个 options，占位符 ⟦⟧ 要和原句一样`); continue; }
+    Object.assign(s, { n: s.o, own: false, ask: { q: String(a.q), why: String(a.why || ''), ref: String(a.ref || '').trim(), hit: String(a.hit || '').trim(), options } }); asked.push(a.id);
+  }
+  for (const e of input.edits || []) {
+    const s = sentence(state, e.id); if (!s) { back.push(`${e.id}：没有这一句，或者这一句不能改`); continue; }
+    if (s.ask && !s.own) continue; if (s.own && !input.again) continue; // 用户定过的不覆盖
+    if (!fits(s, e.to) || !e.to.trim()) { back.push(`${e.id}：占位符 ⟦⟧ 要一个不少、顺序不变，不能换行`); continue; }
+    if (e.to === s.o) continue;
+    const notes = judge(s.o, e.to).notes;
+    if (notes.length) { Object.assign(s, { n: s.o, own: false, ask: { q: '这样改，意思可能变了，用哪句？', why: notes.join('；'), options: [{ label: '用改后的', to: e.to }] } }); asked.push(e.id); }
+    else { s.n = e.to; s.why = String(e.why || ''); delete s.ask; done++; }
+  }
+  if (Array.isArray(input.rules)) state.rules = input.rules.slice(0, 12).map(r => ({ text: String(r.text), kind: String(r.kind || 'other'), max: +r.max || null }));
+  if (!input.more) state.waiting = false;
+  return { done, asked, back };
+}
+
+// 放进去，存好，记一笔
+function putIn(job, input) {
+  const s = load(job), was = new Map(s.paras.flatMap((p, a) => p.s.map((x, b) => [`${a}-${b}`, x.n]))), r = merge(s, input); if (input.after) input.after(s); store(job, s);
+  note(job, s.paras.flatMap((p, a) => p.s.map((x, b) => [`${a}-${b}`, x])).filter(([k, x]) => x.n !== was.get(k)).map(([k, x]) => ({ id: k, who: 'AI 改的', from: was.get(k), to: x.n, why: x.why || '' }))); return r;
+}
+
+/* ---------- 存出来 ---------- */
+// 放在原文旁边，从不覆盖；原来的文件夹不在了就放在这一篇自己的文件夹里
+function beside(job, s, tail, body) {
+  const dir = fs.existsSync(path.dirname(s.file)) ? path.dirname(s.file) : path.join(HOME, job), stem = path.basename(s.file, path.extname(s.file)), i0 = tail.lastIndexOf('.'); let file = path.join(dir, stem + tail);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, stem + tail.slice(0, i0) + i + tail.slice(i0));
+  fs.writeFileSync(file, body, { flag: 'wx' }); if (s.up) { const n = load(job); (n.outs ||= []).push(path.basename(file)); store(job, n, true); }
+  return { file, ...(s.up ? { download: `/api/${job}/file/${encodeURIComponent(path.basename(file))}` } : {}) };
+}
+function exportPaper(job) {
+  const s = load(job), [fmt, doc] = original(job, s);
+  const edits = s.paras.flatMap((p, a) => p.type === 'p' ? p.s.map((x, b) => ({ id: `${a}-${b}`, to: x.n, o: x.o })).filter(x => x.to !== x.o) : []);
+  const r = fmt.apply(doc, edits); return { ...beside(job, s, '_润色' + (fmt.outExt || s.ext || '.docx'), r.buffer), done: r.done.length, refused: r.refused };
+}
+function exportLog(job) { // 存成表格，Excel 能直接打开
+  const s = load(job), f = path.join(HOME, job, 'log.jsonl'), rows = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
+  const cell = v => { const t = String(v ?? '').replace(/⟦\d+⟧/g, '〔公式或引用〕'); return '"' + (/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""') + '"'; };
+  return { count: rows.length, ...beside(job, s, '_修改记录.csv', '\ufeff' + [['时间', '谁改的', '改之前', '改之后', '理由'], ...rows.map(r => [new Date(r.at).toLocaleString('zh-CN', { hour12: false }), r.who, r.from, r.to || '（删掉）', r.why])].map(r => r.map(cell).join(',')).join('\r\n')) };
+}
+
+/* ---------- 页面自己改：用用户选的模型 ---------- */
+const RUNS = new Map();
+function startRun(job, d = {}) {
+  if (RUNS.has(job)) return;
+  const s = load(job), id = d.model || s.model || models.using(), old = s.run; if (!models.ready(id)) throw new Error(models.why(id));
+  const ids = new Set(allIds(s)), todo = Array.isArray(d.ids) ? d.ids.filter(k => ids.has(k)) : old?.todo?.length ? old.todo : [...ids].filter(k => { const x = sentence(s, k); return !x.own && !x.ask && x.n === x.o; });
+  if (d.ids && !todo.length) throw new Error('先点要改的句子');
+  const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, read: !!old?.read || s.rules.length > 0 }; Object.assign(s, { model: id, picking: false, waiting: true }); store(job, s);
+  const stop = new AbortController(); RUNS.set(job, stop);
+  const save = f => { const n = load(job); f(n); store(job, n); }, end = error => { RUNS.delete(job); if (fs.existsSync(path.join(HOME, job))) save(n => { n.run.on = false; n.waiting = false; if (error) n.run.error = error; }); };
+  polish({ load: () => load(job), save, req: fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'), ask: (...a) => models.ask(id, ...a), signal: stop.signal, go: !!d.go,
+    put: (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)); putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, after: n => { n.run.todo = n.run.todo.filter(k => !part.has(k)); n.run.done = n.run.total - n.run.todo.length; } }); },
+  }).then(() => end(), e => end(stop.signal.aborted ? '' : e.message)).catch(e => console.error(new Date().toISOString(), e));
+}
+// 服务中途关过：没改完的标出来，让用户接着改
+const fresh = (job, s) => { if (s.run?.on && !RUNS.has(job)) { s.run = { ...s.run, on: false, error: '上次改到一半断了' }; s.waiting = false; store(job, s); } return s; };
+function projects() {
+  const all = (fs.existsSync(HOME) ? fs.readdirSync(HOME) : []).flatMap(job => { try { const s = fresh(job, load(job)), l = s.paras.flatMap(p => p.type === 'p' ? p.s : []); return [{ job, title: s.title || path.basename(s.file), name: s.name || path.basename(s.file), at: s.edited || s.at || 0, total: l.length, changed: l.filter(x => x.n !== x.o).length, asks: l.filter(x => x.ask && !x.own).length, picking: !!s.picking, waiting: !!s.waiting, run: s.run && { on: s.run.on, done: s.run.done, total: s.run.total, left: s.run.todo.length, error: s.run.error, quote: s.run.quote }, trashed: s.trashed }]; } catch { return []; } }).sort((a, b) => b.at - a.at);
+  return { list: all.filter(x => !x.trashed), trash: all.filter(x => x.trashed) };
+}
+
+/* ---------- 本机服务 ---------- */
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.bmp': 'image/bmp', '.webp': 'image/webp' };
+function serve() {
+  const bodyOf = async (req, max) => { const l = []; let n = 0; for await (const c of req) { l.push(c); if ((n += c.length) > max) throw new Error('文件太大了'); } return JSON.parse(Buffer.concat(l).toString('utf8') || '{}'); };
+  const page = (f, set) => fs.readFileSync(path.join(WEB, f), 'utf8').replace(/<link rel="stylesheet"[^>]*>\n?/, '').replace(/<script src="https:[^>]*><\/script>\n?/, '').replace(/<script src="(\w+\.js)"/g, '<script src="/web/$1"').replace('<script src="/web/check.js"', `<script>window.TRUEINK=${JSON.stringify(set)}</script>$&`); // 本机页面不连外网：去掉网页版用的字体和压缩库
+  const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type + (/text|json/.test(type) ? '; charset=utf-8' : ''), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(body); };
+  const json = (res, v, code = 200) => send(res, code, 'application/json', JSON.stringify(v));
+  const ok = [`${HOST}:${PORT}`, `localhost:${PORT}`];
+  const server = http.createServer(async (req, res) => {
+    try {
+      // 只认本机页面发来的请求，别的网站连不上
+      if (!ok.includes(req.headers.host) || (req.headers.origin && !ok.some(h => req.headers.origin === 'http://' + h))) return json(res, { error: '只能在本机打开' }, 403);
+      const u = new URL(req.url, URL0), seg = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+      if (seg[0] === '__trueink') { if (seg[1] === 'stop' && req.method === 'POST') { for (const r of RUNS.values()) r.abort(); json(res, {}); server.close(); server.closeAllConnections?.(); setTimeout(() => process.exit(), 1500).unref(); return; } return json(res, { code: CODE }); }
+      if (seg[0] === 'api') {
+        const POST = req.method === 'POST';
+        if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME });
+        if (seg[1] === 'projects') {
+          if (!POST) return json(res, projects());
+          const d = await bodyOf(req, 2.8e8), id = d.model || models.using(), name = path.basename(String(d.name || '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_'); if (!name) throw new Error('先选一篇论文'); formatOf(name); if (!models.ready(id)) throw new Error(models.why(id));
+          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; const r = create({ buf: Buffer.from(String(d.data || ''), 'base64'), name, req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id });
+          if (!d.some) startRun(r.job); return json(res, { job: r.job });
+        }
+        const job = seg[1], s = fresh(job, load(job));
+        if (!seg[2]) return json(res, +u.searchParams.get('rev') === s.rev ? { rev: s.rev } : s);
+        if (seg[2] === 'media') { const [fmt, doc] = original(job, s), m = fmt.media?.(doc, seg[3]), t = m && TYPE[path.extname(m.name).toLowerCase()]; return t ? send(res, 200, t, m.data) : send(res, 404, 'text/plain', ''); }
+        if (seg[2] === 'file') { if (!s.outs?.includes(seg[3])) throw new Error('没有这个文件'); const b = fs.readFileSync(path.join(path.dirname(s.file), seg[3])); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="trueink${path.extname(seg[3])}"; filename*=UTF-8''${encodeURIComponent(seg[3]).replace(/'/g, '%27')}`, 'cache-control': 'no-store' }); return res.end(b); }
+        if (!POST) return json(res, { error: '不支持' }, 405);
+        if (seg[2] === 'state') {
+          const d = await bodyOf(req, 2e7), s = load(job), rows = [], old = d.rev !== s.rev; // 收完再读，免得盖掉 AI 刚放进来的；页面还没看到的改动：只收用户自己定过的
+          for (const x of d.list) { const t = sentence(s, x.id); if (t && typeof x.n === 'string' && (!old || x.own)) { const was = t.n; t.n = x.n; t.why = String(x.why || ''); t.own = !!x.own; if (was !== t.n) rows.push({ id: x.id, who: whoOf(t, t.n), from: was, to: t.n, why: t.why }); } }
+          note(job, rows); store(job, s, true); return json(res, {}); // 自己页面存的，不用再推回去
+        }
+        if (seg[2] === 'run') { startRun(job, await bodyOf(req, 2e6)); return json(res, {}); }
+        if (seg[2] === 'stop') { RUNS.get(job)?.abort(); return json(res, {}); }
+        if (seg[2] === 'wish') { const d = await bodyOf(req, 1e5), id = s.model || models.using(); return json(res, { to: await askWish((...a) => models.ask(id, ...a), s, String(d.id), d.text, AbortSignal.timeout(9e5)) }); }
+        if (seg[2] === 'rename') { const t = String((await bodyOf(req, 1e4)).title || '').trim().slice(0, 80), n = load(job); if (t) { n.title = t; store(job, n); } return json(res, {}); }
+        if (seg[2] === 'trash') { RUNS.get(job)?.abort(); s.trashed = Date.now(); store(job, s); return json(res, {}); }
+        if (seg[2] === 'restore') { delete s.trashed; store(job, s); return json(res, {}); }
+        if (seg[2] === 'purge') { if (!s.trashed) throw new Error('先放进回收站'); fs.rmSync(dirOf(job), { recursive: true, force: true }); return json(res, {}); }
+        if (seg[2] === 'export') return json(res, exportPaper(job));
+        if (seg[2] === 'log') return json(res, exportLog(job));
+        return json(res, { error: '没有这个地址' }, 404);
+      }
+      if (seg[0] === 'web') { const f = path.join(WEB, path.basename(seg[1] || '')), t = TYPE[path.extname(f)]; return t && fs.existsSync(f) ? send(res, 200, t, fs.readFileSync(f)) : send(res, 404, 'text/plain', ''); }
+      if (seg[0]) {
+        dirOf(seg[0]); return send(res, 200, 'text/html', page('index.html', { job: seg[0] }));
+      }
+      send(res, 200, 'text/html', page('home.html'));
+    } catch (e) { json(res, { error: e.message }, 400); }
+  });
+  server.on('error', e => die(e.code === 'EADDRINUSE' ? `端口 ${PORT} 被别的程序占了，可以换一个：TRUEINK_PORT=4199` : e.message)); server.listen(PORT, HOST);
+}
+const ping = async () => { try { return await (await fetch(URL0 + '/__trueink', { signal: AbortSignal.timeout(800) })).json(); } catch { return null; } };
+const stop = async () => { try { await fetch(URL0 + '/__trueink/stop', { method: 'POST' }); } catch { /* 本来就没开 */ } };
+async function ensure() {
+  const p = await ping(); if (p?.code === CODE) return; if (p?.code) { await stop(); await new Promise(r => setTimeout(r, 300)); }
+  fs.mkdirSync(HOME, { recursive: true }); const log = fs.openSync(path.join(HOME, 'server.log'), 'a');
+  spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
+  for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 150)); if ((await ping())?.code === CODE) return; }
+  throw new Error('本机服务没开起来，原因在 ' + path.join(HOME, 'server.log'));
+}
+function browse(url) {
+  if (process.env.TRUEINK_NO_BROWSER) return;
+  const [c, a] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  spawn(c, a, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
+}
+
+async function main([cmd, ...args]) {
+  if (!cmd) { await ensure(); browse(URL0); return console.log(`首页 ${URL0}`); }
+  if (cmd === 'run') return serve();
+  if (cmd === 'stop') { await stop(); return console.log('已关掉'); }
+  if (cmd === 'open') {
+    const reqs = [], rest = []; let id = null; for (let i = 0; i < args.length; i++) args[i] === '--req' ? reqs.push(args[++i]) : args[i] === '--with' ? id = args[++i] : rest.push(args[i]);
+    if (!rest[0]) die('要写论文的路径'); if (id && !models.ready(id)) die(models.why(id));
+    const file = path.resolve(rest[0]); if (!fs.existsSync(file)) die('找不到文件：' + file);
+    const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
+    if (id) { const x = await (await fetch(`${URL0}/api/${r.job}/run`, { method: 'POST', body: '{}' })).json(); if (x.error) die(x.error); }
+    browse(`${URL0}/${r.job}`);
+    return console.log(`任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}`);
+  }
+  if (cmd === 'apply') { const r = putIn(args[0], JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, ''))); return console.log(`直接改好 ${r.done} 句，等用户定 ${r.asked.length} 处${r.back.length ? `\n退回 ${r.back.length} 句，改对后再 apply 一次：\n${r.back.join('\n')}` : ''}`); }
+  if (cmd === 'status') { const l = load(args[0]).paras.flatMap(p => p.type === 'p' ? p.s : []), w = l.filter(s => s.ask && !s.own); return console.log(`共 ${l.length} 句，改了 ${l.filter(s => s.n !== s.o).length} 句，还有 ${w.length} 处等用户定${w.map(s => '\n- ' + s.ask.q).join('')}`); }
+  if (cmd === 'log') { const r = exportLog(args[0]); return console.log(`共 ${r.count} 条，存到 ${r.file}`); }
+  if (cmd === 'show') { const job = args[0] || fs.readdirSync(HOME).filter(d => fs.existsSync(path.join(HOME, d, 'state.json'))).sort().pop(); dirOf(job); await ensure(); browse(`${URL0}/${job}`); return console.log(`${URL0}/${job}`); }
+  die('用法：（不写就打开首页）| open <论文> [--req 要求]… [--with 模型] | apply <任务号> <改动.json> | status <任务号> | show [任务号] | log <任务号> | stop');
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main(process.argv.slice(2)).catch(e => die(e.message));
