@@ -36,7 +36,8 @@ textarea::placeholder{color:var(--soft);opacity:1}
 .grow{flex:1}
 #use{cursor:default}#use select{max-width:100%}
 #set{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;padding:16px;border-radius:10px;background:var(--fill)}#set input{flex:1 1 200px}#set p{flex:1 1 100%;margin:0;font-size:15px;color:var(--soft)}
-#tip{margin:14px 0 0;color:var(--red);min-height:27px}
+.at{display:flex;flex-wrap:wrap;gap:10px}.at input{flex:1 1 260px}#where{margin-bottom:28px}
+#tip,.tip{margin:14px 0 0;color:var(--red);min-height:27px}
 #place{margin:48px 0 0;font-size:14px;color:var(--soft);overflow-wrap:anywhere}#place button{font-size:14px;text-decoration:underline;text-underline-offset:4px}
 h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 .row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:14px 0}
@@ -50,6 +51,11 @@ h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 </style></head><body><main>
 <div class="brand">TrueInk</div>
 <h1>论文润色，只动该动的地方</h1>
+<form id="where" hidden>
+<div class="lab"><label for="dir">论文、修改记录和密钥放在哪个文件夹</label></div>
+<div class="at"><input type="text" id="dir" spellcheck="false" autocomplete="off"><button type="button" id="pickdir">选文件夹</button><button class="main" id="here">就放这里</button><button type="button" class="plain" id="nodir" hidden>不换了</button></div>
+<p class="tip" id="tip2" role="status"></p>
+</form>
 <form id="new">
 <div class="lab"><span>要润色的内容</span><div class="tabs"><button type="button" id="byFile" aria-pressed="true">选文档</button><button type="button" id="byText" aria-pressed="false">粘一段文字</button></div></div>
 <div class="box" id="box"><label class="pick" id="pick"><input class="file" type="file" id="paper"><span>选文档</span><small>或者拖进来。Word、WPS、LaTeX、Markdown、纯文本、PDF</small></label>
@@ -61,7 +67,7 @@ h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 <p id="tip" role="status"></p>
 </form>
 <section id="mine"></section><section id="bin"></section>
-<p id="place" hidden><span></span><button class="plain" data-do="folder">打开文件夹</button></p>
+<p id="place" hidden><span></span><button class="plain" data-do="folder">打开文件夹</button><button class="plain" data-do="place">换地方</button></p>
 </main>
 <script>
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -91,9 +97,16 @@ $('req').addEventListener('input', () => { if (!told) $('ai').checked = /AIGC|AI
 $('new').addEventListener('input', draft); $('new').addEventListener('click', draft);
 try { const d = JSON.parse(localStorage.getItem('trueink-new')); if (d) { $('draft').value = d.text || ''; $('req').value = d.req || ''; $('some').checked = !!d.some; $('ai').checked = !!d.ai; if (d.byText) way(true); } } catch { /* 没存过 */ }
 
+/* ---------- 数据放哪：第一次用先选 ---------- */
+function where(on) { const first = !cfg.chosen; $('where').hidden = !on; for (const i of ['new', 'mine', 'bin']) $(i).hidden = on; $('place').hidden = on || !cfg.home; if (!on) return; $('dir').value = cfg.home; $('nodir').hidden = first; $('tip2').textContent = ''; scrollTo(0, 0); }
+const put = async f => { const l = [...$('where').querySelectorAll('button')]; l.forEach(x => { x.disabled = true; }); try { $('tip2').textContent = ''; await f(); } catch (e) { $('tip2').textContent = e.message; } finally { l.forEach(x => { x.disabled = false; }); } };
+$('pickdir').onclick = () => put(async () => { const r = await call('pick', {}); if (r.dir) $('dir').value = r.dir; });
+$('where').onsubmit = e => { e.preventDefault(); put(async () => { const r = await call('place', { dir: $('dir').value }); await settings(); where(false); await load(); if (r.moved) say(`以前的论文已经复制过来。旧的还在 ${r.from}，确认没问题再自己删`); }); };
+$('nodir').onclick = () => where(false);
+
 /* ---------- 模型 ---------- */
 const cur = () => cfg.models.find(m => m.id === $('model').value);
-async function settings() { cfg = await call('settings'); $('model').innerHTML = cfg.models.map(m => `<option value="${m.id}">${esc(m.need === "要填密钥" ? m.name.replace("（密钥）", "") : m.name)}${m.ready ? '' : `（${esc(m.need)}）`}</option>`).join(''); $('model').value = cfg.use; $('paper').accept = cfg.exts.join(','); $('rule').accept = [...new Set([...cfg.exts, '.txt', '.md'])].join(','); $('edit').hidden = cur().cli || !cur().ready; form(false); $('place').hidden = !cfg.home; $('place').firstChild.textContent = `论文、修改记录和密钥都存在这台电脑的 ${cfg.home}`; }
+async function settings() { cfg = await call('settings'); $('model').innerHTML = cfg.models.map(m => `<option value="${m.id}">${esc(m.need === "要填密钥" ? m.name.replace("（密钥）", "") : m.name)}${m.ready ? '' : `（${esc(m.need)}）`}</option>`).join(''); $('model').value = cfg.use; $('paper').accept = cfg.exts.join(','); $('rule').accept = [...new Set([...cfg.exts, '.txt', '.md'])].join(','); $('edit').hidden = cur().cli || !cur().ready; form(false); $('place').hidden = !cfg.home || !cfg.chosen; if (cfg.home && !cfg.chosen) where(true); $('place').firstChild.textContent = `论文、修改记录和密钥都存在这台电脑的 ${cfg.home}`; }
 function form(open) {
   const m = cur(); $('edit').hidden = m.cli || !m.ready; $('set').hidden = !(open || !m.ready); if ($('set').hidden) return;
   $('set').innerHTML = m.cli ? `<p>${esc(m.why)}</p>` : `${m.moves ? `<input type="text" id="base" aria-label="接口地址" placeholder="接口地址，https:// 开头" value="${esc(m.base)}">` : ''}<input type="password" id="key" aria-label="密钥" autocomplete="off" placeholder="${m.hasKey ? '密钥已存好，不换就空着' : `${esc(m.name.replace('（密钥）', ''))} 的密钥`}"><input type="text" id="kind" list="names" aria-label="型号" placeholder="型号" value="${esc(m.model)}"><datalist id="names"></datalist><button type="button" id="keep">存好</button><p>密钥只存在这台电脑上。论文会发给你选的这家。</p>`;
@@ -116,6 +129,7 @@ const load = async () => { data = await call('projects'); draw(); };
 document.querySelector('main').addEventListener('click', e => {
   const b = e.target.closest('[data-do]'); if (!b) return; const job = b.closest('[data-job]')?.dataset.job, d = b.dataset.do;
   if (d === 'folder') return tried(() => call('folder', {}));
+  if (d === 'place') return where(true);
   if (d === 'bin') { binOpen = !binOpen; return draw(); } if (d === 'sure') { sure = job; return draw(); }
   if (d === 'name') { naming = job; draw(); $('title').select(); return; }
   tried(async () => { if (d === 'named') { const title = $('title').value; await call(job + '/rename', { title }); naming = ''; $('title').remove(); } else if (d === 'log') { const r = await call(job + '/log', {}); if (r.download) location.href = r.download; else say(`已存到 ${r.file}`); return; } else { await call(`${job}/${d}`, {}); if (d === 'purge') try { localStorage.removeItem('trueink-' + job); } catch { /* 没存过 */ } } sure = ''; await load(); });

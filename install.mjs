@@ -5,13 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { chosen, movePlace, DEFAULT } from './place.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), home = os.homedir(), gone = process.argv[2] === 'remove', at = process.argv.indexOf('--data');
 if (at > 0) {
-  const d = process.argv[at + 1]; if (!d) { console.error('--data 后面要写一个文件夹'); process.exit(1); }
-  const note = path.join(HERE, 'data-home.txt'), to = path.resolve(d); let from = path.join(home, '.trueink'); try { from = fs.readFileSync(note, 'utf8').trim() || from; } catch { /* 没换过 */ }
-  spawnSync(process.execPath, [path.join(HERE, 'trueink.mjs'), 'stop']); fs.mkdirSync(to, { recursive: true }); let moved = 0; // 以前的论文一起带过去，已有的不盖，旧的不删
-  const rel = path.relative(from, to); if ((rel.startsWith('..') || path.isAbsolute(rel)) && fs.existsSync(from)) for (const f of fs.readdirSync(from)) if (f !== 'server.log' && !fs.existsSync(path.join(to, f))) { fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true }); moved++; }
-  fs.writeFileSync(note, to + '\n'); console.log(`数据放在 ${to}`); if (moved) console.log(`以前的已经复制过去。旧的还在 ${from}，确认没问题再自己删`);
+  if (!process.argv[at + 1]) { console.error('--data 后面要写一个文件夹'); process.exit(1); } spawnSync(process.execPath, [path.join(HERE, 'trueink.mjs'), 'stop']);
+  try { const w = process.argv[at + 1], r = movePlace(w === 'default' || /^~/.test(w) ? w : path.resolve(w)); console.log(`数据放在 ${r.to}`); if (r.moved) console.log(`以前的已经复制过去。旧的还在 ${r.from}，确认没问题再自己删`); } catch (e) { console.error(e.message); process.exit(1); }
 }
 const text = fs.readFileSync(path.join(HERE, 'SKILL.md'), 'utf8').replace(/^(---\r?\n[\s\S]*?\r?\n---\r?\n)/, (m) => `${m}\n> 程序文件夹 \`$TI\`：\`${HERE}\`\n`);
 for (const [who, base] of [['Codex', '.agents'], ['Claude Code', '.claude']]) {
@@ -22,4 +20,5 @@ for (const [who, base] of [['Codex', '.agents'], ['Claude Code', '.claude']]) {
   fs.mkdirSync(path.join(dir, 'agents'), { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), text); fs.writeFileSync(path.join(dir, 'app-dir.txt'), HERE + '\n'); fs.copyFileSync(path.join(HERE, 'agents', 'openai.yaml'), path.join(dir, 'agents', 'openai.yaml'));
   console.log(`${who}：已登记到 ${dir}`);
 }
+if (!gone && !chosen()) console.log(`还没定数据放哪。AI 帮忙装的，先问用户一句：论文、修改记录和密钥放在电脑的哪个文件夹？没想法就用 ${DEFAULT}。\n定了就运行 node "${path.join(HERE, 'install.mjs')}" --data "<文件夹>"，用默认的写 --data default。也可以先不管，第一次打开首页时再选。`);
 if (!gone) console.log('新开一个对话，说“润色这篇论文”，或者打 $trueink（Codex）、/trueink（Claude Code）。');

@@ -47,10 +47,11 @@ h1{font-size:clamp(26px,4.5vw,36px);line-height:1.3;font-weight:700;margin:0 0 2
 </section>
 <style>
 #work{max-width:760px;margin:auto;padding:8px 20px 130px}
-.top{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;font-size:15px;color:var(--soft);border-bottom:1px solid var(--line);padding:8px 0;margin-bottom:30px}
-#by{flex:none;max-width:50%;line-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto}.top details{flex:1 1 0}.top button{flex:none}#peek[aria-pressed=true]{color:var(--ink)}
-.top summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
-.top ul{margin:0 0 6px;padding:0;list-style:none}.top li{padding:3px 0;color:var(--ink)}.top li.no{color:var(--red)}
+.top{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px;font-size:15px;color:var(--soft);border-bottom:1px solid var(--line);padding:8px 0;margin-bottom:30px}
+#by{flex:none;max-width:50%;line-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto}.top button{flex:none}#rules{padding-left:0}#peek[aria-pressed=true]{color:var(--ink)}
+@media (max-width:560px){#by{order:1;max-width:100%;margin:0;line-height:28px;flex:1 1 100%}#by:empty{display:none}#rules{margin-right:auto}#each{order:2}}
+.top ul{margin:0 0 6px;padding:0;list-style:none}.top li{padding:3px 0;color:var(--ink)}.top li.no{color:var(--red)}.top li span{color:var(--soft)}
+.top ul{flex:1 1 100%;max-height:34vh;overflow:auto}.top li button{display:block;width:100%;min-height:36px;margin:2px 0;padding:4px 10px;border:0;border-left:2px solid var(--line);border-radius:0;background:none;text-align:left;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top li button:hover{background:var(--fill)}.top li button.all{color:var(--soft)}
 #note{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:-14px 0 24px;padding:8px 8px 8px 16px;border-radius:10px;background:var(--fill);font-size:15px}#note button{flex:none}
 #side{position:fixed;inset:0 0 0 auto;width:var(--w);z-index:2;display:flex;flex-direction:column;background:var(--fill);border-left:1px solid var(--line)}
 #side header{display:flex;align-items:center;gap:4px;padding:8px 12px 8px 20px;font-size:15px}#side b{font-weight:500;margin-right:auto}
@@ -94,12 +95,12 @@ ins{text-decoration:none;color:var(--red)}
 #state{flex:1 1 180px;font-weight:500}
 </style>
 <section id="work" hidden>
-<div class="top"><details id="rules"><summary></summary><ul></ul></details><span id="by"></span><button class="plain" id="peek" aria-pressed="false">预览</button><button class="plain" id="back">重新开始</button></div>
+<div class="top"><button class="plain" id="rules" aria-expanded="false" aria-controls="each"></button><span id="by"></span><button class="plain" id="peek" aria-pressed="false">预览</button><button class="plain" id="back">重新开始</button><ul id="each" hidden></ul></div>
 <div id="note" hidden><span></span><button class="plain">知道了</button></div>
 <article id="doc"></article>
 <aside id="side" aria-label="改完的整篇" hidden><header><b>改完的整篇</b><button class="plain" id="copy">复制全文</button><button class="plain" id="shut">收起</button></header><div id="roll"><article id="sheet"></article></div></aside>
 <div id="bar"><div><span id="state" role="status"></span><button class="plain" id="see" aria-pressed="false">看改动</button><select id="who" aria-label="用哪个模型" hidden></select><button id="more" hidden></button><button id="track" hidden>带修订标记的 Word</button><button class="main" id="next"></button></div></div>
 </section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="check.js"></script><script src="example.js"></script><script src="word.js"></script><script src="app.js"></script>
+<script src="aiwords.js"></script><script src="check.js"></script><script src="example.js"></script><script src="word.js"></script><script src="app.js"></script>
 </body></html>

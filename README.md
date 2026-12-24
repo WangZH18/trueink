@@ -6,7 +6,8 @@
 
 - 有把握的句子直接改好，段落旁边画一条细灰线；
 - 拿不准的地方标红，在原句下面问你，点一下就换那一句；
-- 想降 AI 率就勾一下：挑出像 AI 写的句子，说清像在哪，换说法，空的地方问你要具体的；
+- 能降低 AI 率：勾一下，就把像 AI 写的句子挑出来，改成顺畅自然的话，空的地方问你要具体的；
+- 学校的要求逐条查，没符合的是哪几句，点一下就过去，当场改；
 - 随时看得到还有多少是你的原话，每一句都能改回去；
 - 右边随时能看改完的整篇，也能一键复制；
 - 存成新文件。表格、图片、公式、脚注、样式留在原处，原文件不动。
@@ -21,7 +22,7 @@
 node install.mjs
 ```
 
-数据默认放在你的用户文件夹下的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`），一篇论文一个文件夹。首页最下面写着在哪，点一下就能打开。想换个地方：`node install.mjs --data D:\TrueInk`，以前的论文会一起复制过去。
+第一次打开会先让你选数据放哪；让 AI 帮你装的，它会问你。不挑就用默认的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`）。一篇论文一个文件夹。首页最下面写着在哪，能直接打开，也能换地方，以前的论文会一起复制过去。
 
 新开一个对话，把论文给它，说“润色这篇论文”。也可以打 `$trueink`（Codex）、`/trueink`（Claude Code）。Codex 会问能不能在沙箱外运行，同意就行。
 
@@ -84,6 +85,6 @@ node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 
 “skill 打开本机页面”的做法、在电脑上找 Claude 和 Codex 的办法，来自 [Vibe Learning](https://github.com/Tasihi89/vibe-learning)（MIT）。
 
-降 AI 率的写法参考了 [aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[说人话](https://github.com/MrGeDiao/shuorenhua)、[humanizer](https://github.com/blader/humanizer)、[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（都是 MIT）。
+降 AI 率的写法参考了 [aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[说人话](https://github.com/MrGeDiao/shuorenhua)、[humanizer](https://github.com/blader/humanizer)、[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（都是 MIT）。AI 常用词是用 [NLPCC 2025 Task 1](https://github.com/NLP2CT/NLPCC-2025-Task1) 公开的真人和 AI 摘要数出来的，英文的来自 [llm-excess-vocab](https://github.com/berenslab/llm-excess-vocab)（MIT）。
 
 MIT 协议。

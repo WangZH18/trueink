@@ -107,8 +107,9 @@ await step('Claude 也能只填密钥：走它自己的接口，密钥只在本�
 });
 await step('对话用的接口换成了别家，不会把那家的密钥发给 Anthropic', async () => { const { openModels } = await import('../models.mjs'); process.env.ANTHROPIC_API_KEY = 'sk-other'; process.env.ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic'; const h = path.join(tmp, 'h2'); assert.equal(openModels(h).ready('anthropic'), false); delete process.env.ANTHROPIC_BASE_URL; assert.equal(openModels(h).ready('anthropic'), true); delete process.env.ANTHROPIC_API_KEY; });
 await step('降 AI 率：记在这一篇上，给 AI 看的句子也标好', async () => {
-  const text = '近年来，随着技术的不断发展，助餐受到了广泛关注。我们访谈了 12 位老人。'; const j = (await post('/api/projects', { text, ai: true, model: 'claude' })).job, s = await settled(j); assert.equal(s.ai, true);
-  const f = path.join(tmp, 'x.txt'); fs.writeFileSync(f, text); const o = cli('open', f, '--ai'), k = o.match(/任务号 (\S+)/)[1], l = fs.readFileSync(path.join(HOME, k, 'sentences.txt'), 'utf8'); assert.match(l, /0-0\t.*【.*套话.*】/); assert.ok(!/0-1\t.*【/.test(l)); assert.equal((await get('/api/' + k)).ai, true);
+  const text = '本文旨在分析助餐路线。我们访谈了 12 位老人。'; const j = (await post('/api/projects', { text, ai: true, model: 'claude' })).job, s = await settled(j); assert.equal(s.ai, true);
+  const f = path.join(tmp, 'x.txt'); fs.writeFileSync(f, text); const o = cli('open', f, '--ai'), k = o.match(/任务号 (\S+)/)[1], l = fs.readFileSync(path.join(HOME, k, 'sentences.txt'), 'utf8'); assert.match(l, /0-0\t.*【.*旨在.*】/); assert.ok(!/0-1\t.*【/.test(l)); assert.equal((await get('/api/' + k)).ai, true);
+  const e = path.join(tmp, 'e.json'); fs.writeFileSync(e, JSON.stringify({ edits: [{ id: '0-0', to: '本文旨在比较助餐路线。' }, { id: '0-1', to: '此外，我们访谈了 12 位老人。' }] })); assert.match(cli('apply', k, e), /等用户定 0 处[^]*0-1：套话是 AI 加的：“此外”[^]*还有 1 句带着 AI 常用词[^]*0-0：旨在/); fs.writeFileSync(e, JSON.stringify({ edits: [{ id: '0-0', to: '本文分析助餐路线。' }] })); assert.ok(!/AI 常用词/.test(cli('apply', k, e)));
 });
 cli('stop'); api.close(); api.closeAllConnections?.(); native.close(); native.closeAllConnections?.();
 await step('登记到 Codex 和 Claude Code，允许自动调用；数据可以换地方放', () => {
@@ -117,5 +118,17 @@ await step('登记到 Codex 和 Claude Code，允许自动调用；数据可以�
   const d = path.join(tmp, '我的数据'); run('install.mjs', '--data', d); assert.match(fs.readFileSync(path.join(h, '.agents/skills/trueink/agents/openai.yaml'), 'utf8'), /allow_implicit_invocation: true/); assert.match(fs.readFileSync(path.join(h, '.claude/skills/trueink/SKILL.md'), 'utf8'), /程序文件夹/);
   run('trueink.mjs'); assert.ok(fs.existsSync(path.join(d, 'server.log'))); fs.mkdirSync(path.join(d, 'p-1')); fs.writeFileSync(path.join(d, 'p-1', 'state.json'), '{}');
   const d2 = path.join(tmp, '新的地方'), o = run('install.mjs', '--data', d2); assert.ok(fs.existsSync(path.join(d2, 'p-1', 'state.json')), '旧论文要跟着过去'); assert.ok(fs.existsSync(path.join(d, 'p-1', 'state.json')), '旧的不删'); assert.match(o, /我的数据/); assert.equal(run('trueink.mjs', 'where').trim(), d2); run('trueink.mjs', 'stop'); run('install.mjs', 'remove'); assert.ok(!fs.existsSync(path.join(h, '.agents/skills/trueink')));
+});
+await step('第一次用先选数据放哪：没选就不开始，也不往电脑里写东西', async () => {
+  const app = path.join(tmp, 'app2'), h = path.join(tmp, 'user2'), port = PORT + 600, pick = path.join(tmp, 'pick.cjs'), e = { ...env, HOME: h, USERPROFILE: h, TRUEINK_PORT: String(port), TRUEINK_PICK: pick }; delete e.TRUEINK_HOME; fs.cpSync(APP, app, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) }); fs.mkdirSync(h);
+  const run = (f, ...x) => spawnSync(process.execPath, [path.join(app, f), ...x], { env: e, encoding: 'utf8' }), u = `http://127.0.0.1:${port}/api/`, j = async (p, b) => (await fetch(u + p, b ? { method: 'POST', body: JSON.stringify(b) } : {})).json();
+  assert.match(run('install.mjs').stdout, /先问用户一句/); const paper = path.join(tmp, 'p.txt'); fs.writeFileSync(paper, '本文分析路线。'); const o = run('trueink.mjs', 'open', paper); assert.notEqual(o.status, 0); assert.match(o.stderr, /先问用户一句[^]*--data/);
+  try {
+    assert.equal(run('trueink.mjs').status, 0); let s = await j('settings'); assert.equal(s.chosen, false); assert.equal(s.home, path.join(h, '.trueink')); assert.ok(!fs.existsSync(path.join(h, '.trueink')));
+    assert.match((await j('place', { dir: 'abc' })).error, /完整的位置/); assert.match((await j('place', { dir: path.join(app, 'x') })).error, /程序文件夹/);
+    const full = path.join(tmp, '有东西的'); fs.mkdirSync(full); fs.writeFileSync(path.join(full, 'a.txt'), ''); fs.writeFileSync(pick, `process.stdout.write(${JSON.stringify(full)})`); assert.equal((await j('pick', {})).dir, path.join(full, 'TrueInk')); fs.writeFileSync(pick, ''); assert.equal((await j('pick', {})).dir, '');
+    const d = path.join(tmp, '选的地方'); assert.equal((await j('place', { dir: d })).to, d); s = await j('settings'); assert.equal(s.chosen, true); assert.equal(s.home, d); const k = (await j('projects', { text: '本文分析路线。', model: 'claude', some: true })).job; assert.ok(fs.existsSync(path.join(d, k, 'state.json')));
+    const d2 = path.join(tmp, '再换一个'), r = await j('place', { dir: d2 }); assert.equal(r.moved, 1); assert.equal((await j('projects')).list[0].job, k); assert.equal(run('trueink.mjs', 'where').stdout.trim(), d2); assert.ok(!fs.existsSync(path.join(h, '.trueink')));
+  } finally { run('trueink.mjs', 'stop'); }
 });
 fs.rmSync(tmp, { recursive: true, force: true }); console.log('工作台通过。'); process.exit(0);

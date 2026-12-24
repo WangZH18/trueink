@@ -19,13 +19,13 @@ import { marks } from './docx.mjs';
 import { formatOf, readable, EXTS } from './formats.mjs';
 import { decodeText } from './source.mjs';
 import { openModels } from './models.mjs';
+import { place, chosen, inside, movePlace, pickFolder, DEFAULT } from './place.mjs';
 import { polish, askWish, allIds } from './polish.mjs';
 
 const SELF = fileURLToPath(import.meta.url), HERE = path.dirname(SELF), WEB = path.join(HERE, 'web');
 const PORT = +(process.env.TRUEINK_PORT || 4188), HOST = '127.0.0.1', URL0 = `http://${HOST}:${PORT}`;
-const HOME = process.env.TRUEINK_HOME || (() => { try { return fs.readFileSync(path.join(HERE, 'data-home.txt'), 'utf8').trim(); } catch { return ''; } })() || path.join(os.homedir(), '.trueink'); // 数据放哪：安装时可以换
-const models = openModels(HOME);
-const { judge, scan } = createRequire(import.meta.url)('./web/check.js');
+let HOME = place(), models = openModels(HOME); // 首页里能换地方
+const { judge, scan, aiWords } = createRequire(import.meta.url)('./web/check.js');
 const CODE = String(Math.max(...fs.readdirSync(HERE).filter(f => f.endsWith('.mjs')).map(f => fs.statSync(path.join(HERE, f)).mtimeMs)));
 const die = m => { console.error(m); process.exit(1); };
 const dirOf = job => { if (!/^[\w-]{1,40}$/.test(job || '')) throw new Error('任务号不对'); const d = path.join(HOME, job); if (!fs.existsSync(path.join(d, 'state.json'))) throw new Error('没有这个任务'); return d; };
@@ -69,7 +69,7 @@ export function merge(state, input) {
     if (s.ask && !s.own) continue; if (s.own && !input.again) continue; // 用户定过的不覆盖
     if (!fits(s, e.to) || !e.to.trim()) { back.push(`${e.id}：占位符 ⟦⟧ 要一个不少、顺序不变，不能换行`); continue; }
     if (e.to === s.o) continue;
-    const notes = judge(s.o, e.to).notes;
+    const notes = judge(s.o, e.to).notes; if (input.strict && notes.length && notes.every(n => /^套话/.test(n))) { back.push(`${e.id}：${notes[0].replace('，请核对', '')}。不要加，换个说法`); continue; } // 对话里的 AI 能自己重写，就不拿去问用户
     if (notes.length) { Object.assign(s, { n: s.o, own: false, ask: { q: '这样改，意思可能变了，用哪句？', why: notes.join('；'), options: [{ label: '用改后的', to: e.to }] } }); asked.push(e.id); }
     else { s.n = e.to; s.why = String(e.why || ''); delete s.ask; done++; }
   }
@@ -141,7 +141,9 @@ function serve() {
       if (seg[0] === '__trueink') { if (seg[1] === 'stop' && req.method === 'POST') { for (const r of RUNS.values()) r.abort(); json(res, {}); server.close(); server.closeAllConnections?.(); setTimeout(() => process.exit(), 1500).unref(); return; } return json(res, { code: CODE }); }
       if (seg[0] === 'api') {
         const POST = req.method === 'POST';
-        if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME });
+        if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME, chosen: chosen() });
+        if (seg[1] === 'pick' && POST) { const d = await pickFolder(); return json(res, { dir: d && inside(d) }); }
+        if (seg[1] === 'place' && POST) { if (RUNS.size) throw new Error('正在改论文，等改完再换地方'); const r = movePlace((await bodyOf(req, 1e5)).dir); HOME = r.to; models = openModels(HOME); models.met(talk()); return json(res, r); }
         if (seg[1] === 'folder' && POST) { fs.mkdirSync(HOME, { recursive: true }); reveal(HOME); return json(res, {}); }
         if (seg[1] === 'projects') {
           if (!POST) return json(res, projects());
@@ -184,10 +186,10 @@ const ping = async () => { try { return await (await fetch(URL0 + '/__trueink', 
 const stop = async () => { try { await fetch(URL0 + '/__trueink/stop', { method: 'POST' }); } catch { /* 本来就没开 */ } };
 async function ensure() {
   const p = await ping(); if (p?.code === CODE) return; if (p?.code) { await stop(); await new Promise(r => setTimeout(r, 300)); }
-  fs.mkdirSync(HOME, { recursive: true }); const log = fs.openSync(path.join(HOME, 'server.log'), 'a');
+  const dir = chosen() ? HOME : os.tmpdir(), out = path.join(dir, chosen() ? 'server.log' : 'trueink-server.log'); fs.mkdirSync(dir, { recursive: true }); const log = fs.openSync(out, 'a'); // 还没选放哪，就先不往用户文件夹里写
   spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
   for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 150)); if ((await ping())?.code === CODE) return; }
-  throw new Error('本机服务没开起来，原因在 ' + path.join(HOME, 'server.log'));
+  throw new Error('本机服务没开起来，原因在 ' + out);
 }
 const reveal = dir => { if (process.env.TRUEINK_NO_BROWSER) return; spawn(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); };
 function browse(url) {
@@ -196,23 +198,29 @@ function browse(url) {
   spawn(c, a, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
 
+const talk = () => process.env.CLAUDECODE ? 'claude' : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD_ID|CI)/.test(k)) ? 'codex' : ''; // 从谁的对话里打开的
+const ASK = `先问用户一句：论文、修改记录和密钥放在电脑的哪个文件夹？没想法就用 ${DEFAULT}。\n他说了以后运行 node "${path.join(HERE, 'install.mjs')}" --data "<文件夹>"（用默认的就写 --data default），再接着来。只问这一次。`;
 async function main([cmd, ...args]) {
-  if (cmd !== 'run' && cmd !== 'where') models.met(process.env.CLAUDECODE ? 'claude' : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD_ID|CI)/.test(k)) ? 'codex' : ''); // 从谁的对话里打开的
+  if (cmd !== 'run' && cmd !== 'where' && chosen()) models.met(talk());
   if (!cmd) { await ensure(); browse(URL0); return console.log(`首页 ${URL0}`); }
   if (cmd === 'run') return serve();
-  if (cmd === 'where') return console.log(HOME);
+  if (cmd === 'where') return console.log(chosen() ? HOME : ASK);
   if (cmd === 'stop') { await stop(); return console.log('已关掉'); }
   if (cmd === 'open') {
     const reqs = [], rest = []; let id = models.using(), by = '', ai = false; for (let i = 0; i < args.length; i++) args[i] === '--req' ? reqs.push(args[++i]) : args[i] === '--with' ? id = args[++i] : args[i] === '--by' ? by = args[++i] || '' : args[i] === '--ai' ? ai = true : rest.push(args[i]);
     if (id === 'same') id = null; // 和对话一样，就由对话里的 AI 自己改
-    if (!rest[0]) die('要写论文的路径'); if (id && !models.ready(id)) die(models.why(id));
+    if (!rest[0]) die('要写论文的路径'); if (!chosen()) die(ASK); if (id && !models.ready(id)) die(models.why(id));
     const file = path.resolve(rest[0]); if (!fs.existsSync(file)) die('找不到文件：' + file);
     const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, by: String(by).slice(0, 60), ai, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
     if (id) { const x = await (await fetch(`${URL0}/api/${r.job}/run`, { method: 'POST', body: '{}' })).json(); if (x.error) die(x.error); }
     browse(`${URL0}/${r.job}`);
     return console.log(`${id ? `页面会用 ${models.label(id)} 自己改，不用你改` : '你来改'}\n任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}${r.note ? `\n告诉用户 ${r.note}` : ''}`);
   }
-  if (cmd === 'apply') { const r = putIn(args[0], JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, ''))); return console.log(`直接改好 ${r.done} 句，等用户定 ${r.asked.length} 处${r.back.length ? `\n退回 ${r.back.length} 句，改对后再 apply 一次：\n${r.back.join('\n')}` : ''}`); }
+  if (cmd === 'apply') {
+    const input = JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, '')), r = putIn(args[0], { ...input, strict: true }), s = load(args[0]), mine = new Set((input.edits || []).map(e => String(e.id)));
+    const left = s.ai ? [...mine].map(id => [id, sentence(s, id)]).filter(([, x]) => x && x.n !== x.o).map(([id, x]) => [id, aiWords(x.n)]).filter(x => x[1].length) : [];
+    return console.log(`直接改好 ${r.done} 句，等用户定 ${r.asked.length} 处${r.back.length ? `\n退回 ${r.back.length} 句，改对后再 apply 一次：\n${r.back.join('\n')}` : ''}${left.length ? `\n还有 ${left.length} 句带着 AI 常用词，再改一次，改顺了 apply：\n${left.map(([id, w]) => `${id}：${w.map(([x, fix]) => `${x}（${fix}）`).join('；')}`).join('\n')}` : ''}`);
+  }
   if (cmd === 'status') { const l = load(args[0]).paras.flatMap(p => p.type === 'p' ? p.s : []), w = l.filter(s => s.ask && !s.own); return console.log(`共 ${l.length} 句，改了 ${l.filter(s => s.n !== s.o).length} 句，还有 ${w.length} 处等用户定${w.map(s => '\n- ' + s.ask.q).join('')}`); }
   if (cmd === 'log') { const r = exportLog(args[0]); return console.log(`共 ${r.count} 条，存到 ${r.file}`); }
   if (cmd === 'show') { const job = args[0] || fs.readdirSync(HOME).filter(d => fs.existsSync(path.join(HOME, d, 'state.json'))).sort().pop(); dirOf(job); await ensure(); browse(`${URL0}/${job}`); return console.log(`${URL0}/${job}`); }

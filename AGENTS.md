@@ -25,6 +25,8 @@
 | `pdf.mjs` | 只读 PDF，存成修改对照表 |
 | `test/formats.mjs`、`test/samples/` | 上面这些格式的过关测试和样例 |
 | `web/app.js`、`web/index.html` | 页面。网页版 demo 和本机版共用，本机版有 `window.TRUEINK` |
+| `web/aiwords.js` | AI 常用词：怎么认、怎么改、比真人多几倍。加词先数一遍 |
+| `place.mjs` | 数据放在哪：第一次选、换地方、弹出选文件夹的窗口 |
 | `web/check.js` | 判断意思有没有变、哪些句子像 AI 写的，页面和命令行共用 |
 | `web/word.js`、`web/example.js` | 改动对比；网页版 demo 的例子和导出 |
 | `test/gates.mjs` | 过关测试，按顺序，一关不过就停 |
