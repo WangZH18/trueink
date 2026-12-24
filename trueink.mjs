@@ -17,11 +17,11 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { marks } from './docx.mjs';
 import { sheet } from './sheet.mjs';
-import { formatOf, readable, EXTS } from './formats.mjs';
+import { formatOf, readable, EXTS, WHY } from './formats.mjs';
 import { decodeText } from './source.mjs';
 import { openModels } from './models.mjs';
 import { place, chosen, inside, movePlace, pickFolder, DEFAULT } from './place.mjs';
-import { polish, askWish, allIds } from './polish.mjs';
+import { polish, askCheck, askPart, askWish, allIds } from './polish.mjs';
 
 const SELF = fileURLToPath(import.meta.url), HERE = path.dirname(SELF), WEB = path.join(HERE, 'web');
 const PORT = +(process.env.TRUEINK_PORT || 4188), HOST = '127.0.0.1', URL0 = `http://${HOST}:${PORT}`;
@@ -39,20 +39,20 @@ const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.
 
 /* ---------- 开一份 ---------- */
 const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
-const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? decodeText(buf).text.replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
+const reqText = (buf, name) => { if (/\.(txt|md|markdown)$/i.test(name)) return decodeText(buf).text.replace(/^\uFEFF/, ''); if (!/\.docx$/i.test(name)) throw new Error('要求文件只收 .docx、.md 和 .txt，也可以直接把要求粘进来'); return readable(formatOf(name).open(buf, name).view); };
 const PLAIN = /AIGC|朱雀|(降|去|除|像)\s*掉?\s*AI|AI\s*(率|检测|查重|腔|味|痕迹)/i; // 要求里提到这些，就把像 AI 写的句子也改顺
 // file 是用户电脑上的论文；从首页拖进来的没有位置，就放在这一篇自己的文件夹里
 function create({ buf, name, file = null, req = '', title = '', some = false, model = null, ai = false, by = '' }) {
   const fmt = formatOf(name), doc = fmt.open(buf, name);
-  const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = (doc.keep?.ext || path.extname(name)).toLowerCase();
-  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), doc.keep?.buf || buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
+  const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = path.extname(name).toLowerCase();
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
   title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
   ai ||= PLAIN.test(req); const like = ai ? scan(doc.view) : new Map();
-  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, note: doc.note || '', rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
+  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
   // 给 AI 看的：编号的句子。占位符是什么写在后面
   const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${like.has(s.id) ? `\t【${like.get(s.id).join('、')}】` : ''}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
   fs.writeFileSync(path.join(dir, 'sentences.txt'), lines.join('\n'));
-  return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim(), note: doc.note || '' };
+  return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim() };
 }
 
 /* ---------- 放进 AI 的改动 ---------- */
@@ -60,20 +60,22 @@ function create({ buf, name, file = null, req = '', title = '', some = false, mo
 export function merge(state, input) {
   const back = [], asked = []; let done = 0;
   const fits = (s, to) => typeof to === 'string' && marks(to) === marks(s.o) && !/[\n\r\t]/.test(to);
+  // again 是用户选了一段再改：在现在这一版上改，他定过的也能改；还等他定的不动
   for (const a of input.asks || []) {
-    const s = sentence(state, a.id); if (!s) { back.push(`${a.id}：没有这一句`); continue; } if (s.own && !input.again) continue;
+    const s = sentence(state, a.id); if (!s) { back.push(`${a.id}：没有这一句`); continue; } if (input.again ? s.ask && !s.own : s.own) continue;
     const options = (a.options || []).slice(0, 4).map(o => ({ label: String(o.label || ''), to: String(o.to ?? ''), ...(Array.isArray(o.also) && o.also.length === 2 && o.also.every(x => typeof x === 'string' && x && !/[⟦⟧\n]/.test(x)) ? { also: o.also } : {}) })).filter(o => o.label && (fits(s, o.to) || (o.to === '' && !marks(s.o))));
     if (!a.q || !options.length) { back.push(`${a.id}：提问要有 q 和至少一个 options，占位符 ⟦⟧ 要和原句一样`); continue; }
-    Object.assign(s, { n: s.o, own: false, ask: { q: String(a.q), why: String(a.why || ''), ref: String(a.ref || '').trim(), hit: String(a.hit || '').trim(), options } }); asked.push(a.id);
+    Object.assign(s, { n: input.again ? s.n : s.o, own: false, ask: { q: String(a.q), why: String(a.why || ''), ref: String(a.ref || '').trim(), hit: String(a.hit || '').trim(), options } }); asked.push(a.id);
   }
   for (const e of input.edits || []) {
     const s = sentence(state, e.id); if (!s) { back.push(`${e.id}：没有这一句，或者这一句不能改`); continue; }
     if (s.ask && !s.own) continue; if (s.own && !input.again) continue; // 用户定过的不覆盖
-    if (!fits(s, e.to) || !e.to.trim()) { back.push(`${e.id}：占位符 ⟦⟧ 要一个不少、顺序不变，不能换行`); continue; }
-    if (e.to === s.o) continue;
-    const notes = judge(s.o, e.to).notes; if (input.strict && notes.length && notes.every(n => /^套话/.test(n))) { back.push(`${e.id}：${notes[0].replace('，请核对', '')}。不要加，换个说法`); continue; } // 对话里的 AI 能自己重写，就不拿去问用户
-    if (notes.length) { Object.assign(s, { n: s.o, own: false, ask: { q: '这样改，意思可能变了，用哪句？', why: notes.join('；'), options: [{ label: '用改后的', to: e.to }] } }); asked.push(e.id); }
-    else { s.n = e.to; s.why = String(e.why || ''); delete s.ask; done++; }
+    const base = input.again ? s.n : s.o, drop = input.again && e.to === '' && !marks(s.o); // 选了一段说“多余的删掉”
+    if (!drop && (!fits(s, e.to) || !e.to.trim())) { back.push(`${e.id}：占位符 ⟦⟧ 要一个不少、顺序不变，不能换行`); continue; }
+    if (e.to === base) continue;
+    const notes = drop ? [] : judge(base, e.to).notes; if (input.strict && notes.length && notes.every(n => /^套话/.test(n))) { back.push(`${e.id}：${notes[0].replace('，请核对', '')}。不要加，换个说法`); continue; } // 对话里的 AI 能自己重写，就不拿去问用户
+    if (notes.length) { Object.assign(s, { n: base, own: false, ask: { q: '这样改，意思可能变了，用哪句？', why: notes.join('；'), options: [{ label: '用改后的', to: e.to }, ...(base === s.o ? [] : [{ label: '用刚才那句', to: base }])] } }); asked.push(e.id); }
+    else { if (input.again) Object.assign(s, { was: base, own: true }); s.n = e.to; s.why = String(e.why || ''); delete s.ask; done++; }
   }
   if (Array.isArray(input.rules)) state.rules = input.rules.slice(0, 12).map(r => ({ text: String(r.text), kind: String(r.kind || 'other'), max: +r.max || null, look: String(r.look || '').slice(0, 60) }));
   if (!input.more) state.waiting = false;
@@ -83,7 +85,7 @@ export function merge(state, input) {
 // 放进去，存好，记一笔
 function putIn(job, input) {
   const s = load(job), was = new Map(s.paras.flatMap((p, a) => p.s.map((x, b) => [`${a}-${b}`, x.n]))), r = merge(s, input); if (input.after) input.after(s); store(job, s);
-  note(job, s.paras.flatMap((p, a) => p.s.map((x, b) => [`${a}-${b}`, x])).filter(([k, x]) => x.n !== was.get(k)).map(([k, x]) => ({ id: k, who: 'AI 改的', from: was.get(k), to: x.n, why: x.why || '' }))); return r;
+  note(job, s.paras.flatMap((p, a) => p.s.map((x, b) => [`${a}-${b}`, x])).filter(([k, x]) => x.n !== was.get(k)).map(([k, x]) => ({ id: k, who: input.again ? '你选了几句让 AI 改的' : 'AI 改的', from: was.get(k), to: x.n, why: x.why || '' }))); return r;
 }
 
 /* ---------- 存出来 ---------- */
@@ -95,9 +97,10 @@ function beside(job, s, tail, body) {
   return { file, ...(s.up ? { download: `/api/${job}/file/${encodeURIComponent(path.basename(file))}` } : {}) };
 }
 function exportPaper(job) {
-  const s = load(job), [fmt, doc] = original(job, s);
+  const s = load(job); if (!EXTS.includes(s.ext || '.docx')) throw new Error(`现在只能存 Word、.md 和 .txt，这篇是 ${s.ext}。改动都还在：点“预览”，再点“复制全文”`); // 以前放进来的
+  const [fmt, doc] = original(job, s);
   const edits = s.paras.flatMap((p, a) => p.type === 'p' ? p.s.map((x, b) => ({ id: `${a}-${b}`, to: x.n, o: x.o })).filter(x => x.to !== x.o) : []);
-  const r = fmt.apply(doc, edits); return { ...beside(job, s, (fmt.tail || '_润色') + (fmt.outExt || s.ext || '.docx'), r.buffer), done: r.done.length, refused: r.refused };
+  const r = fmt.apply(doc, edits); return { ...beside(job, s, '_润色' + (s.ext || '.docx'), r.buffer), done: r.done.length, refused: r.refused };
 }
 function exportLog(job) { // 存成表格，Excel 能直接打开
   const s = load(job), f = path.join(HOME, job, 'log.jsonl'), rows = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
@@ -107,6 +110,7 @@ function exportLog(job) { // 存成表格，Excel 能直接打开
 
 /* ---------- 页面自己改：用用户选的模型 ---------- */
 const RUNS = new Map();
+const reqOf = job => { try { return fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'); } catch { return ''; } };
 const tell = job => name => { const s = load(job); if (s.by !== name) { s.by = name; store(job, s); } }; // 真正回答的是哪个型号，写在页面上
 function startRun(job, d = {}) {
   if (RUNS.has(job)) return;
@@ -116,9 +120,17 @@ function startRun(job, d = {}) {
   const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, read: !!old?.read || s.rules.length > 0, red: !!(s.ai && (d.ids ? s.picking : old?.red)) }; Object.assign(s, { model: id, by: models.label(id), picking: false, waiting: true }); store(job, s);
   const stop = new AbortController(); RUNS.set(job, stop);
   const save = f => { const n = load(job); f(n); store(job, n); }, end = error => { RUNS.delete(job); if (fs.existsSync(path.join(HOME, job))) save(n => { n.run.on = false; n.waiting = false; if (error) n.run.error = error; }); };
-  polish({ load: () => load(job), save, req: fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, go: !!d.go,
+  polish({ load: () => load(job), save, req: reqOf(job), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, go: !!d.go,
     put: (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)); putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, after: n => { n.run.todo = n.run.todo.filter(k => !part.has(k)); n.run.done = n.run.total - n.run.todo.length; } }); },
   }).then(() => end(), e => end(stop.signal.aborted ? '' : e.message)).catch(e => console.error(new Date().toISOString(), e));
+}
+// 用户选了几句：改完一次回给页面。没写要求就照平常润色，只是在问就只回答
+async function partOf(job, { ids, text }) {
+  if (RUNS.has(job)) throw new Error('正在改，等这一轮改完再选'); const s = load(job), id = s.model || models.using(), had = new Set(allIds(s)), want = (Array.isArray(ids) ? ids : []).map(String).filter(k => had.has(k)); if (!want.length) throw new Error('先选要改的句子'); if (!models.ready(id)) throw new Error(models.why(id));
+  const stop = new AbortController(), changed = [], asked = []; RUNS.set(job, stop);
+  const put = (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)), old = load(job), r2 = putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, again: true }), now = load(job); asked.push(...r2.asked); for (const k of part) if (sentence(old, k).n !== sentence(now, k).n) changed.push(k); };
+  try { return { say: await askPart({ s, ids: want, text: String(text || '').trim(), req: reqOf(job), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, put }), changed: want.filter(k => changed.includes(k)), asked }; }
+  finally { RUNS.delete(job); }
 }
 // 服务中途关过：没改完的标出来，让用户接着改
 const fresh = (job, s) => { if (s.run?.on && !RUNS.has(job)) { s.run = { ...s.run, on: false, error: '上次改到一半断了' }; s.waiting = false; store(job, s); } return s; };
@@ -143,7 +155,7 @@ function serve() {
       if (seg[0] === '__trueink') { if (seg[1] === 'stop' && req.method === 'POST') { for (const r of RUNS.values()) r.abort(); json(res, {}); server.close(); server.closeAllConnections?.(); setTimeout(() => process.exit(), 1500).unref(); return; } return json(res, { code: CODE }); }
       if (seg[0] === 'api') {
         const POST = req.method === 'POST';
-        if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME, chosen: chosen() });
+        if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, why: WHY, home: HOME, chosen: chosen() });
         if (seg[1] === 'pick' && POST) { const d = await pickFolder(); return json(res, { dir: d && inside(d) }); }
         if (seg[1] === 'place' && POST) { if (RUNS.size) throw new Error('正在改论文，等改完再换地方'); const r = movePlace((await bodyOf(req, 1e5)).dir); HOME = r.to; models = openModels(HOME); models.met(talk()); return json(res, r); }
         if (seg[1] === 'folder' && POST) { fs.mkdirSync(HOME, { recursive: true }); reveal(HOME); return json(res, {}); }
@@ -160,14 +172,18 @@ function serve() {
         if (!POST) return json(res, { error: '不支持' }, 405);
         if (seg[2] === 'state') {
           const d = await bodyOf(req, 2e7), s = load(job), rows = [], old = d.rev !== s.rev; // 收完再读，免得盖掉 AI 刚放进来的；页面还没看到的改动：只收用户自己定过的
-          for (const x of d.list) { const t = sentence(s, x.id); if (t && typeof x.n === 'string' && (!old || x.own)) { const was = t.n; t.n = x.n; t.why = String(x.why || ''); t.own = !!x.own; if (was !== t.n) rows.push({ id: x.id, who: whoOf(t, t.n), from: was, to: t.n, why: t.why }); } }
+          for (const x of d.list) { const t = sentence(s, x.id); if (t && typeof x.n === 'string' && (!old || x.own)) { const was = t.n; t.n = x.n; t.why = String(x.why || ''); t.own = !!x.own; if (was !== t.n) { t.was = was; rows.push({ id: x.id, who: whoOf(t, t.n), from: was, to: t.n, why: t.why }); } } }
           if (Array.isArray(d.seen)) s.seen = d.seen.map(String).slice(0, 20); // 用户说核对过的要求
           note(job, rows); store(job, s, true); return json(res, {}); // 自己页面存的，不用再推回去
         }
         if (seg[2] === 'run') { startRun(job, await bodyOf(req, 2e6)); return json(res, {}); }
-        if (seg[2] === 'noted') { s.note = ''; store(job, s, true); return json(res, {}); }
         if (seg[2] === 'stop') { RUNS.get(job)?.abort(); return json(res, {}); }
-        if (seg[2] === 'wish') { const d = await bodyOf(req, 1e5), id = s.model || models.using(); return json(res, { to: await askWish((...a) => models.ask(id, ...a, tell(job)), s, String(d.id), d.text, AbortSignal.timeout(9e5)) }); }
+        if (seg[2] === 'part') return json(res, await partOf(job, await bodyOf(req, 2e5)));
+        if (seg[2] === 'wish' || seg[2] === 'check') {
+          const d = await bodyOf(req, 1e5), id = s.model || models.using(), text = String(d.text || '').trim(), ask = (...a) => models.ask(id, ...a, tell(job)), signal = AbortSignal.timeout(9e5); if (!text) throw new Error('先写想说的');
+          if (seg[2] === 'check') { const rule = s.rules.find(r => r.text === text) || { text: text.slice(0, 200) }, say = await askCheck(ask, s, rule, signal), n = load(job); (n.help ||= {})[text.slice(0, 200)] = say; store(job, n, true); return json(res, { say }); }
+          const r = await askWish(ask, s, String(d.id), text, reqOf(job), signal), n = load(job), x = sentence(n, d.id); x.talk = [...x.talk || [], { q: text.slice(0, 1000), a: r.say || (r.to ? '改好了，看下面。' : '这个我答不上来。') }].slice(-6); store(job, n, true); return json(res, r);
+        }
         if (seg[2] === 'rename') { const t = String((await bodyOf(req, 1e4)).title || '').trim().slice(0, 80), n = load(job); if (t) { n.title = t; store(job, n); } return json(res, {}); }
         if (seg[2] === 'trash') { RUNS.get(job)?.abort(); s.trashed = Date.now(); store(job, s); return json(res, {}); }
         if (seg[2] === 'restore') { delete s.trashed; store(job, s); return json(res, {}); }
@@ -218,7 +234,7 @@ async function main([cmd, ...args]) {
     const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, by: String(by).slice(0, 60), ai, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
     if (id) { const x = await (await fetch(`${URL0}/api/${r.job}/run`, { method: 'POST', body: '{}' })).json(); if (x.error) die(x.error); }
     browse(`${URL0}/${r.job}`);
-    return console.log(`${id ? `页面会用 ${models.label(id)} 自己改，不用你改` : '你来改'}\n任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}${r.note ? `\n告诉用户 ${r.note}` : ''}`);
+    return console.log(`${id ? `页面会用 ${models.label(id)} 自己改，不用你改` : '你来改'}\n任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}`);
   }
   if (cmd === 'apply') {
     const input = JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, '')), r = putIn(args[0], { ...input, strict: true }), s = load(args[0]), mine = new Set((input.edits || []).map(e => String(e.id)));

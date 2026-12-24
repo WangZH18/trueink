@@ -4,6 +4,8 @@ const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']
 // S 是全部状态。每句：o 原文，n 现在的文字，why 改动理由，ask 提问，own 用户自己选过，mark 被划出
 let S = null, sample = null, downloads = null, open = null, see = true, busy = '', pending = null, writing = null;
 let just = null; // 刚定好的那句：先给他看换成了什么，再去下一处
+let sel = null; // 拖选的几句：{ ks 是哪几句, q 说了什么, say 回答, changed 改了哪几句和改之前的样子, asked 几处要他定, err }
+const drafts = new Map(); // 输入框里写到一半的字，页面重画也不丢
 
 /* ---------- 读文章 ---------- */
 function parse(text) {
@@ -65,21 +67,30 @@ function fixOf(k) {
   if (!r && !S.ai) return null; const w = scan(S.paras, true).get(k); if (!w) return null; const l = aiWords(get(k).n);
   return { why: `像 AI 写的　${w.join('；')}`, name: '改顺这句', ask: `改成顺畅自然的话，意思不变，不加新内容。${l.length ? `这些是 AI 常用词，去掉或换个说法：${l.map(([x, fix]) => `${x}（${fix}）`).join('；')}` : '空话换成文章里已有的具体内容，没有就删短'}` };
 }
+const can = () => sample || LOCAL;
+const talk = l => (l || []).map(t => `<div class="say"><small>${esc(t.q)}</small><div>${t.a ? esc(t.a) : '正在看…'}</div></div>`).join('');
+const speak = (k, hint) => `<div class="row"><input type="text" data-say="${k}" aria-label="${hint}" placeholder="${hint}" value="${esc(drafts.get(k) || '')}" ${busy === k ? 'disabled' : ''}><button data-wish="${k}" ${busy ? 'disabled' : ''}>发送</button></div>`;
 function card(k, s, p) {
-  const miss = (bad.get(k) || []).map(r => `<p class="miss">没满足　<b>${esc(r.text)}</b></p>`).join('');
-  const own = `<div class="row"><input type="text" aria-label="自己写这一句" value="${esc(s.n)}"><button data-own="${k}">换上</button></div>`;
-  if (s.ask && !s.own) return `<div class="card" id="c${k}" data-card="${k}">${miss}<b>${esc(s.ask.q)}</b><small>${esc(s.ask.why || '')}</small>${other(k, s)}${s.ask.options.map((o, i) => `<button class="opt" data-pick="${k}" data-i="${i}">${esc(o.label)}${o.to ? `<small>${chips(esc(o.to), p)}</small>` : ''}</button>`).join('')}${writing === k ? own : `<div class="row"><button class="plain" data-pick="${k}" data-i="-1">保留原句</button><button class="plain" data-write="${k}">自己写</button></div>`}</div>`;
+  const miss = (bad.get(k) || []).map(r => `<p class="miss">没满足　<b>${esc(r.text)}</b></p>`).join(''), wait = pending?.k === k ? pending : null, err = wait?.err ? `<b class="warn">${esc(wait.err)}</b>` : '';
+  const own = `<div class="row"><input type="text" class="mine" aria-label="自己写这一句" value="${esc(s.n)}"><button data-own="${k}">换上</button></div>`;
+  if (s.ask && !s.own) return `<div class="card" id="c${k}" data-card="${k}">${miss}<b>${esc(s.ask.q)}</b><small>${esc(s.ask.why || '')}</small>${other(k, s)}${s.ask.options.map((o, i) => `<button class="opt" data-pick="${k}" data-i="${i}">${esc(o.label)}${o.to ? `<small>${chips(esc(o.to), p)}</small>` : ''}</button>`).join('')}${talk(s.talk)}${err}${wait?.to ? `<button class="opt" data-take="${k}">用这句<small>${chips(esc(wait.to), p)}</small>${wait.notes.map(n => `<small class="warn">${esc(n)}</small>`).join('')}</button>` : ''}${writing === k ? own : (can() ? speak(k, '拿不准就先问，比如：帮我核对一下') : '') + `<div class="row"><button class="plain" data-pick="${k}" data-i="-1">保留原句</button><button class="plain" data-write="${k}">自己写</button></div>`}</div>`;
   let h = miss; const f = fixOf(k);
   if (f?.why) h += `<small>${esc(f.why)}</small>`;
   if (s.n !== s.o) h += `<div>${show(s.o, s.n, p)}</div>${s.why ? `<small>${esc(s.why)}</small>` : ''}`;
   if (s.ask) h += other(k, s);
-  if (pending && pending.k === k) return `<div class="card" data-card="${k}">${miss}${pending.err ? `<b class="warn">${esc(pending.err)}</b>` : `<div>${show(s.n, pending.to, p)}</div>${pending.notes.map(n => `<small class="warn">${esc(n)}</small>`).join('')}`}<div class="row">${pending.err ? '' : `<button class="main" data-take="${k}">换上</button>`}<button data-drop="1">不要</button></div></div>`;
+  h += talk(s.talk) + err;
+  if (wait?.to) return `<div class="card" data-card="${k}">${h}<div class="new">${show(s.n, wait.to, p)}</div>${wait.notes.map(n => `<small class="warn">${esc(n)}</small>`).join('')}<div class="row"><button class="main" data-take="${k}">换上</button><button data-drop="1">不要</button></div></div>`;
   if (writing === k) return `<div class="card" id="c${k}" data-card="${k}">${h}${own}<div class="row"><button class="plain" data-close="1">收起</button></div></div>`;
   if (just === k) return `<div class="card" data-card="${k}">${h}<div class="row">${asks().length ? '<button class="main" data-next="1">下一处</button>' : ''}${s.ask ? `<button class="plain" data-again="${k}">重新选</button>` : ''}<button class="plain" data-close="1">收起</button></div></div>`;
-  if (sample || LOCAL) h += `<div class="row"><input type="text" id="wish" aria-label="想怎么改这句" placeholder="想怎么改这句？比如：再短一点"><button data-wish="${k}" ${busy ? 'disabled' : ''}>${busy === k ? '正在改这句' : '只改这句'}</button></div>`;
-  else h += own;
-  h += `<div class="row">${f && (sample || LOCAL) ? `<button data-fix="${k}" ${busy ? 'disabled' : ''}>${esc(f.name)}</button>` : ''}${s.n !== s.o ? `<button class="plain" data-undo="${k}">改回原句</button>` : ''}${sample || LOCAL ? `<button class="plain" data-write="${k}">自己写</button>` : ''}${s.ask ? `<button class="plain" data-again="${k}">重新选</button>` : ''}<button class="plain" data-close="1">收起</button></div>`;
+  h += can() ? speak(k, '比如：再短一点；为什么这么改') : own;
+  h += `<div class="row">${f && can() ? `<button data-fix="${k}" ${busy ? 'disabled' : ''}>${esc(f.name)}</button>` : ''}${s.n !== s.o ? `<button class="plain" data-undo="${k}">改回原句</button>` : ''}${s.was && s.was !== s.n && s.was !== s.o ? `<button class="plain" data-prev="${k}">改回上一版</button>` : ''}${can() ? `<button class="plain" data-write="${k}">自己写</button>${p.s.length > 1 ? `<button class="plain" data-whole="${k}">改这一整段</button>` : ''}` : ''}${s.ask ? `<button class="plain" data-again="${k}">重新选</button>` : ''}<button class="plain" data-close="1">收起</button></div>`;
   return `<div class="card" data-card="${k}">${h}</div>`;
+}
+// 选中的几句：一张卡，放在最后那句所在的段落下面
+const spotOf = () => sel && sel.ks.at(-1).split('-')[0] + '-sel';
+function many() {
+  const n = sel.ks.length, on = busy === 'sel', c = sel.changed?.length, done = !sel.changed ? '' : [sel.halt ? '停了' : '', c ? `改了 ${c} 句` : sel.asked.length || sel.say || sel.halt || sel.err ? '' : '这几句不用改', sel.asked?.length ? `${sel.asked.length} 处等你定` : ''].filter(Boolean).join('，');
+  return `<div class="card" data-card="${spotOf()}"><b>${on && !sel.q ? `正在改这 ${n} 句…` : `选了 ${n} 句`}</b>${sel.q ? talk([{ q: sel.q, a: on ? '' : sel.say || done || '好了' }]) : ''}${done && (sel.say || !sel.q) ? `<div>${done}</div>` : ''}${sel.err ? `<b class="warn">${esc(sel.err)}</b>` : ''}${on ? '<div class="row"><button data-halt="1">停</button></div>' : `${speak('sel', '比如：太啰嗦，短一点；这几句有没有重复')}<div class="row">${c || sel.asked?.length ? '<button data-back="1">全部退回</button>' : `<button class="main" data-part="1">直接润色这 ${n} 句</button>`}<button class="plain" data-close="1">收起</button></div>`}</div>`;
 }
 function table(a, clean) {
   const id = S.paras[a].cell.id, rows = [];
@@ -115,16 +126,17 @@ async function copy() { // 公式、图复制不了，写成〔公式〕
 /* ---------- 每条要求：没满足的、要核对的、已满足的分开列；点一句就过去 ---------- */
 const full = new Set(), KIND = [['no', '没满足'], ['look', '要核对'], ['ok', '已满足']]; // full 是展开看全部的那几条
 let wide = (() => { try { return localStorage.getItem('trueink-rules'); } catch { return null; } })() ?? (innerWidth >= 1000 ? '1' : '0');
+const helped = t => t.at !== 'look' ? '' : busy === 'help' + t.r.text ? '<p>正在看全文…</p>' : S.help?.[t.r.text] ? `<p>${esc(S.help[t.r.text])}</p>` : '';
 function rows() {
   const n = at => told.filter(t => t.at === at).length, line = k => { const p = S.paras[k[0] === 'p' ? k.slice(1) : k.split('-')[0]], s = k[0] === 'p' ? p.s.map(s => s.n).join('') : get(k).n; return s.replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.kind === '引用' ? p.things[i - 1].label : '') || '（删掉了）'; };
   $('rules').hidden = !told.length; $('each').hidden = !told.length || wide !== '1'; $('rules').setAttribute('aria-expanded', !$('each').hidden);
   $('rules').innerHTML = `<i>要求　</i>${KIND.filter(([at]) => n(at)).map(([at, name]) => `<span class="${at}">${n(at)} 条${name}</span>`).join('　')} ${$('each').hidden ? '▾' : '▴'}`;
   $('each').innerHTML = KIND.filter(([at]) => n(at)).map(([at, name]) => `<section class="${at}"><h2>${name}</h2><ul>${told.map((t, i) => { if (t.at !== at) return ''; const l = full.has(i) || t.list.length < 5 ? t.list : t.list.slice(0, 3), done = t.done || [];
-    return `<li><div><b>${esc(t.r.text)}</b><span>${esc(t.mine ? '你核对过了' : t.note)}</span>${t.mine ? `<button class="plain" data-unseen="${i}">取消</button>` : at === 'look' ? `<button data-seen="${i}">核对好了</button>` : ''}</div>${l.map(k => `<button class="go${from?.k === k ? ' now' : ''}" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('')}${l.length < t.list.length ? `<button class="plain" data-all="${i}">全部 ${t.list.length} 句</button>` : ''}${at === 'no' && t.r.kind !== 'title' ? `<button class="plain" data-seen="${i}">不改了，就这样</button>` : ''}${done.length ? `<button class="plain" data-done="${i}">${full.has('d' + i) ? '收起已改顺的' : `看已改顺的 ${done.length} 句`}</button>${full.has('d' + i) ? done.map(k => `<button class="go" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('') : ''}` : ''}</li>`; }).join('')}</ul></section>`).join('');
+    return `<li><div><b>${esc(t.r.text)}</b><span>${esc(t.mine ? '你核对过了' : t.note)}</span>${t.mine ? `<button class="plain" data-unseen="${i}">取消</button>` : at === 'look' ? `${LOCAL && t.r.kind !== 'format' ? `<button data-help="${i}" ${busy ? 'disabled' : ''}>让 AI 看看</button>` : ''}<button data-seen="${i}">核对好了</button>` : ''}</div>${helped(t)}${l.map(k => `<button class="go${from?.k === k ? ' now' : ''}" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('')}${l.length < t.list.length ? `<button class="plain" data-all="${i}">全部 ${t.list.length} 句</button>` : ''}${at === 'no' && t.r.kind !== 'title' ? `<button class="plain" data-seen="${i}">不改了，就这样</button>` : ''}${done.length ? `<button class="plain" data-done="${i}">${full.has('d' + i) ? '收起已改顺的' : `看已改顺的 ${done.length} 句`}</button>${full.has('d' + i) ? done.map(k => `<button class="go" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('') : ''}` : ''}</li>`; }).join('')}</ul></section>`).join('');
 }
 new ResizeObserver(() => document.documentElement.style.setProperty('--top', document.querySelector('.top').offsetHeight + 12 + 'px')).observe(document.querySelector('.top')); // 跳过去时别被顶栏挡住
 function goTo(k, r) {
-  pending = writing = null; from = { k, r }; const s = k[0] !== 'p' && get(k); open = s && !(s.ask && !s.own) ? k : null; draw();
+  pending = writing = sel = null; from = { k, r }; const s = k[0] !== 'p' && get(k); open = s && !(s.ask && !s.own) ? k : null; draw();
   const el = s ? $('doc').querySelector(`.s[data-k="${k}"]`) : $('doc').children[k.slice(1)]?.firstElementChild; if (!el) return;
   glow(el); const top = document.querySelector('.top').offsetHeight; scrollBy({ top: el.getBoundingClientRect().top - top - Math.max(16, (innerHeight - top) / 5), behavior: 'smooth' }); if (s) reveal(k);
 }
@@ -135,19 +147,19 @@ function draw(fresh) {
     if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a);
     if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录（在 Word 里更新）</p>';
     if (p.type === 'blank' && !p.s.length) return '';
-    let after = '';
+    let after = ''; const picked = sel && !S.picking ? sel.ks : [];
     const inner = p.s.map((s, b) => {
       const k = a + '-' + b; if (p.type !== 'p') return text(s, p);
       const ask = s.ask && !s.own; if (!S.picking && (ask || open === k)) after += card(k, s, p);
-      return `<span class="s tap${ask ? ' ask' : ''}${s.mark && S.picking ? ' mark' : ''}${rel.has(k) && !S.picking ? ' rel' : ''}${!see && s.n !== s.o ? ' ch' : ''}${open === k ? ' now' : ''}" data-k="${k}" tabindex="0" role="button">${text(s, p)}</span>`;
+      return `<span class="s tap${ask ? ' ask' : ''}${s.mark && S.picking || picked.includes(k) ? ' mark' : ''}${rel.has(k) && !S.picking ? ' rel' : ''}${!see && s.n !== s.o ? ' ch' : ''}${open === k ? ' now' : ''}" data-k="${k}" tabindex="0" role="button">${text(s, p)}</span>`;
     }).join('');
+    if (picked.length && spotOf() === a + '-sel') after = many() + after;
     const t = !S.picking && p.type === 'p' && p.s.some(s => s.n !== s.o);
     return `<p class="${p.type}${t ? ' touched' : ''}">${inner}</p>${after}`;
   }));
   fresh?.forEach(k => glow(line(k)));
   rows();
   $('by').textContent = S.by && !S.picking ? `由 ${S.by} 改` : '';
-  $('note').hidden = !S.note; $('note').firstChild.textContent = S.note || '';
   preview(fresh); bar();
 }
 function bar() {
@@ -161,7 +173,7 @@ function bar() {
   const q = asks().length, n = changed().length, m = list().filter(([, s]) => s.mark).length;
   $('see').hidden = S.picking || !n; $('see').setAttribute('aria-pressed', see); $('see').textContent = see ? '只看结果' : '看改动';
   $('track').hidden = LOCAL || S.picking || q > 0 || !n || !downloads;
-  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : '点一下要改的句子'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
+  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : '点要改的句子，或者拖着选一段'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
   else if (q) { $('state').textContent = `改了 ${n} 句，${kept()}% 是你的原话，还有 ${q} 处等你定`; $('next').textContent = '下一处'; $('next').disabled = false; $('next').hidden = false; }
   else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : '没有需要改的地方'; $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
   if (S.msg) $('state').textContent = S.msg;
@@ -181,12 +193,22 @@ function fold(k, f) {
 }
 // 定好一句：留在原处，下面写着换成了什么
 function settle(k, fresh = [k]) {
-  open = just = k; pending = writing = null; fold(k, () => draw(fresh)); const t = line(k)?.getClientRects()[0]?.top, [hi] = room(); if (t < hi) scrollBy({ top: t - hi, behavior: 'smooth' });
+  open = just = k; pending = writing = sel = null; fold(k, () => draw(fresh)); const t = line(k)?.getClientRects()[0]?.top, [hi] = room(); if (t < hi) scrollBy({ top: t - hi, behavior: 'smooth' });
   $('doc').querySelector(`[data-card="${k}"] .row button`)?.focus({ preventScroll: true });
 }
-const shut = fresh => { const k = open; open = just = pending = writing = null; return fold(k, () => draw(fresh)); };
+const shut = fresh => { const k = sel ? spotOf() : open; open = just = pending = writing = sel = null; return fold(k, () => draw(fresh)); };
+// 新开的卡片慢慢展开，再把它整张露出来
+const cardOf = k => $('doc').querySelector(`[data-card="${k}"]`);
+function whole(k) { // 从那句到卡片的底都露出来；放不下，就先保住刚说的话和输入框
+  const el = cardOf(k); if (!el) return; const [hi, lo] = room(), end = el.getBoundingClientRect().bottom, tops = [line(sel ? sel.ks[0] : k), el, [...el.querySelectorAll('.say')].at(-1)].map(x => x?.getClientRects()[0]?.top), top = tops.find(t => end - t <= lo - hi) ?? end - lo + hi;
+  if (end > lo || top < hi) scrollBy({ top: end > lo ? end - lo : top - hi, behavior: 'smooth' });
+}
+function rise(k) {
+  const el = cardOf(k); if (!el) return; whole(k);
+  if (calm.matches) return; el.style.overflow = 'clip'; el.animate([{ height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 }, { height: el.offsetHeight + 'px', opacity: 1 }], EASE).finished.catch(() => {}).then(() => { el.style.overflow = ''; });
+}
 async function goNext() { // 问的那句和问题一起露出来
-  if (just) await shut();
+  if (just || sel) await shut();
   const k = asks()[0]?.[0], c = k && $('c' + k); if (!c) return;
   const end = c.getBoundingClientRect().bottom, t = line(k).getClientRects()[0].top, [hi, lo] = room();
   scrollBy({ top: t - hi - Math.max(0, (lo - hi - (end - t)) / 2), behavior: 'smooth' });
@@ -252,22 +274,55 @@ async function runPicked() {
   try { if (S.demo) applyExample(keys); else await polish(keys, S.req); S.picking = false; busy = ''; draw(keys); goNext(); }
   catch (e) { busy = ''; S.msg = fail(e); bar(); S.msg = ''; }
 }
+const turn = (s, to) => { if (to !== s.n) { s.was = s.n; s.n = to; } }; // 记住上一版，能退回去
 function pick(k, i) {
-  const s = get(k), o = i < 0 ? { to: s.o } : s.ask.options[i], fresh = [k]; just = null;
-  s.n = o.to; s.own = true; s.why = i < 0 ? '' : '你选的：' + o.label;
-  if (o.also) for (const [q, t] of list()) if (q !== k && t.n.includes(o.also[0])) { t.n = t.n.replace(o.also[0], o.also[1]); t.why = '和后面的数字统一'; t.own = true; fresh.push(q); }
-  if (/［此处/.test(s.n)) { open = writing = k; fold(k, () => draw(fresh)); const el = $('c' + k).querySelector('input'), at = s.n.indexOf('［'); el.focus(); el.setSelectionRange(at, s.n.indexOf('］', at) + 1); return; } // 留了空的，接着让他填
+  const s = get(k), o = i < 0 ? { to: s.o } : s.ask.options[i], fresh = [k]; just = pending = sel = null; drafts.delete(k);
+  turn(s, o.to); s.own = true; s.why = i < 0 ? '' : '你选的：' + o.label;
+  if (o.also) for (const [q, t] of list()) if (q !== k && t.n.includes(o.also[0])) { turn(t, t.n.replace(o.also[0], o.also[1])); t.why = '和后面的数字统一'; t.own = true; fresh.push(q); }
+  if (/［此处/.test(s.n)) { open = writing = k; fold(k, () => draw(fresh)); const el = $('c' + k).querySelector('.mine'), at = s.n.indexOf('［'); el.focus(); el.setSelectionRange(at, s.n.indexOf('］', at) + 1); return; } // 留了空的，接着让他填
   if (i < 0) { open = k; shut(fresh); } else settle(k, fresh);
 }
+// 对一句说话：可以是在问，也可以是要改。改好的先给他看，点了才换
+const input = k => $('doc').querySelector(`[data-say="${k}"]`);
 async function wish(k, say) {
-  const s = get(k), t = say || $('wish').value.trim(); if (!t || busy) return;
-  const L = list(), i = L.findIndex(x => x[0] === k); busy = k; draw();
-  try {
-    const r = LOCAL ? await call('wish', { id: k, text: t }) : await askJSON(`只改这一句，不要动别的。\n上一句：${L[i - 1]?.[1].n || ''}\n要改的句子：${s.n}\n下一句：${L[i + 1]?.[1].n || ''}\n作者的要求：${t}\n除非作者明确要求，数字、引用、限制条件和语气强弱都不变。输出 JSON：{"to":"改后的整句"}`);
-    const to = String(r.to || '').trim(), bad = (to.match(/⟦\d+⟧/g) || []).join() !== (s.o.match(/⟦\d+⟧/g) || []).join(); pending = bad ? { k, err: 'AI 弄丢了句子里的公式或引用，没有换' } : to && to !== s.n ? { k, to, notes: judge(s.n, to).notes } : { k, err: '这句按你的要求没有可改的地方' };
-  } catch (e) { pending = { k, err: LOCAL ? e.message : fail(e) }; }
-  busy = ''; open = k; draw();
+  if (k === 'sel') return part(drafts.get('sel') || '');
+  const s = get(k), q = (say || drafts.get(k) || '').trim(); if (!q || busy) { if (!q) input(k)?.focus(); return; }
+  const L = list(), i = L.findIndex(x => x[0] === k), old = s.talk || []; busy = k; pending = just = sel = null; if (!(s.ask && !s.own)) open = k; if (!say) drafts.delete(k); s.talk = [...old, { q: say ? fixOf(k)?.name || q : q, a: '' }]; fold(k, draw).then(() => whole(k));
+  let r, err; try { r = LOCAL ? await call('wish', { id: k, text: q }) : await askJSON(`作者在看自己文章里的一句话，对你说了几个字。他在问，就在 say 里用大白话回答，不超过 150 字，to 留空；他要你改，就把改好的整句写进 to，say 说一句改了什么。你没有联网，查不了的直说查不了，不编。\n前后几句：${L.slice(Math.max(0, i - 3), i + 4).map(x => x[1].n).join('')}\n原句：${s.o}\n现在：${s.n}\n作者说：${q}\n除非作者明确要求，数字、引用、限制条件和语气强弱都不变。输出 JSON：{"say":"","to":"改后的整句，或者留空"}`); } catch (e) { err = LOCAL ? e.message : fail(e); }
+  busy = ''; const x = get(k); if (err) { x.talk = old; if (!say) drafts.set(k, q); pending = { k, err }; } else {
+    const to = String(r.to || '').trim(), lost = marksOf(to) !== marksOf(x.o); x.talk = [...old, { q: x.talk?.at(-1)?.q || q, a: r.say || (to ? '改好了，看下面。' : '这个我答不上来。') }].slice(-6);
+    if (to && lost) pending = { k, err: 'AI 弄丢了句子里的公式或引用，这句没有换' }; else if (to && to !== x.n) pending = { k, to, notes: judge(x.n, to).notes };
+  }
+  fold(k, draw).then(() => whole(k)); input(k)?.focus({ preventScroll: true });
 }
+const marksOf = t => (t.match(/⟦\d+⟧/g) || []).join();
+/* ---------- 拖着选几句，一起改 ---------- */
+function grabbed() { // 选中的字落在哪几句里
+  const g = getSelection(); if (!S || !g.rangeCount || g.isCollapsed || !$('doc').contains(g.anchorNode) || g.anchorNode.parentElement?.closest('.card')) return []; const r = g.getRangeAt(0);
+  return [...$('doc').querySelectorAll('.s.tap')].filter(el => { if (!r.intersectsNode(el)) return false; const x = document.createRange(); x.selectNodeContents(el); if (r.compareBoundaryPoints(Range.START_TO_START, x) > 0) x.setStart(r.startContainer, r.startOffset); if (r.compareBoundaryPoints(Range.END_TO_END, x) < 0) x.setEnd(r.endContainer, r.endOffset); return !!x.toString().trim(); }).map(el => el.dataset.k).filter(k => get(k).n.trim());
+}
+let down = false, dragged = false, soon = 0;
+function offer() { // 选完字，旁边出来一个按钮；不点它，选中的字照样能复制
+  const ks = down || busy || S?.picking || !can() ? [] : grabbed(), one = ks.length === 1 && (open === ks[0] || get(ks[0]).ask && !get(ks[0]).own); $('grab').hidden = !ks.length || one; if ($('grab').hidden) return;
+  $('grab').textContent = ks.length > 1 ? `改这 ${ks.length} 句` : '改这一句'; const l = [...getSelection().getRangeAt(0).getClientRects()].filter(x => x.width > 1), z = l.at(-1), [, lo] = room(), w = $('grab').offsetWidth, h = $('grab').offsetHeight, box = $('work').getBoundingClientRect(); if (!z) return void ($('grab').hidden = true);
+  Object.assign($('grab').style, { left: scrollX + Math.max(box.left + 8, Math.min(z.right - w / 2, box.right - w - 8)) + 'px', top: scrollY + (z.bottom + 8 + h > lo ? Math.max(l[0].top - h - 8, room()[0]) : z.bottom + 8) + 'px' });
+}
+document.addEventListener('selectionchange', () => { clearTimeout(soon); soon = setTimeout(offer, 120); });
+addEventListener('mousedown', e => { down = e.button === 0; dragged = false; }); addEventListener('mouseup', () => { down = false; dragged = !getSelection().isCollapsed; if (dragged && S?.picking) mark(grabbed()); else offer(); });
+function mark(ks) { if (!ks.length || busy) return; const on = ks.some(k => !get(k).mark); for (const k of ks) get(k).mark = on; getSelection().removeAllRanges(); draw(); } // 开始前先划：拖过的都划上，再拖一次就取消
+function group(ks) {
+  const was = sel ? spotOf() : open; getSelection().removeAllRanges(); $('grab').hidden = true; if (ks.length === 1) { sel = null; open = ks[0]; just = pending = writing = null; fold(was, draw); rise(open); input(open)?.focus({ preventScroll: true }); return; }
+  open = just = pending = writing = null; drafts.delete('sel'); sel = { ks }; fold(was, draw); rise(spotOf()); input('sel')?.focus({ preventScroll: true });
+}
+async function part(say) {
+  if (busy || !sel) return; const q = say.trim(), ks = sel.ks, old = new Map(ks.map(k => [k, { ...get(k) }])); busy = 'sel'; sel = { ks, q }; fold(spotOf(), draw).then(() => whole(spotOf())); let r = { changed: [], asked: [] }, err = '';
+  try {
+    if (LOCAL) { await sync(); r = await call('part', { ids: ks, text: q }); } else { await polish(ks, S.req + (q ? `\n作者对这几句的要求：${q}` : '')); r = { changed: ks.filter(k => get(k).n !== old.get(k).n), asked: ks.filter(k => get(k).ask && !old.get(k).ask) }; }
+  } catch (e) { err = LOCAL ? e.message : fail(e); }
+  const mine = sel?.ks === ks; if (LOCAL) await sync().then(() => pull(true)).catch(() => {}); busy = ''; const ch = ks.filter(k => get(k).n !== old.get(k).n).map(k => [k, old.get(k)]);
+  if (mine) { sel = { ks, q, halt: sel.halt, say: r.say, changed: ch, asked: r.asked, err }; if (err) drafts.set('sel', q); else drafts.delete('sel'); } fold(mine ? spotOf() : null, () => draw(ch.map(x => x[0]))).then(() => mine && sel && whole(spotOf())); if (mine) { if (q) input('sel')?.focus({ preventScroll: true }); }
+}
+$('grab').onmousedown = e => e.preventDefault(); $('grab').onclick = () => { const ks = grabbed(); if (ks.length) group(ks); };
 async function save(tracked) {
   if (LOCAL) {
     try { await sync(); const r = await (await fetch(`/api/${LOCAL.job}/export`, { method: 'POST' })).json(); if (r.error) throw r; if (r.download) location.href = r.download; S.msg = (r.download ? '已下载，这一篇里也留了一份' : `已存到 ${r.file}`) + (r.refused.length ? `，有 ${r.refused.length} 句没写进去` : ''); }
@@ -283,37 +338,43 @@ async function save(tracked) {
 /* ---------- 操作 ---------- */
 $('run').onclick = () => start();
 $('back').onclick = () => { if (LOCAL) leave(); if (LOCAL) return void (location.href = '/'); S = null; open = pending = null; draw(); tip(); scrollTo(0, 0); };
-$('note').lastChild.onclick = () => { S.note = ''; $('note').hidden = true; if (LOCAL) call('noted').catch(() => {}); };
 $('peek').onclick = $('shut').onclick = () => { side = !side; preview(); };
 $('copy').onclick = copy;
 $('sheet').onclick = e => { const k = e.target.closest('[data-p]')?.dataset.p; if (!k) return; if (innerWidth < 1000) { side = false; preview(); } const el = $('doc').querySelector(`.s[data-k="${k}"]`); glow(el); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 $('rules').onclick = () => { wide = wide === '1' ? '0' : '1'; try { localStorage.setItem('trueink-rules', wide); } catch { /* 不让存就算了 */ } rows(); };
 $('each').addEventListener('click', e => {
   const d = e.target.closest('button')?.dataset, flip = k => { if (!full.delete(k)) full.add(k); rows(); }; if (!d) return;
-  if (d.at) goTo(d.at, told[d.r].r); else if (d.all) flip(+d.all); else if (d.done) flip('d' + d.done);
+  if (d.help) help(told[d.help].r.text); else if (d.at) goTo(d.at, told[d.r].r); else if (d.all) flip(+d.all); else if (d.done) flip('d' + d.done);
   else if (d.seen) { S.seen = [...S.seen || [], told[d.seen].r.text]; draw(); if (LOCAL) sync().catch(() => {}); } else if (d.unseen) { S.seen = S.seen.filter(t => t !== told[d.unseen].r.text); draw(); if (LOCAL) sync().catch(() => {}); }
 });
+async function help(text) { if (busy) return; busy = 'help' + text; draw(); try { const r = await call('check', { text }); (S.help ||= {})[text] = r.say || '这条它答不上来'; } catch (e) { (S.help ||= {})[text] = e.message; } busy = ''; draw(); }
 $('see').onclick = () => { see = !see; draw(); };
 $('track').onclick = () => save(true);
 $('next').onclick = () => S.picking ? runPicked() : asks().length ? goNext() : save(false);
-const tap = k => { const s = get(k); if (S.picking) { s.mark = !s.mark; draw(); } else if (!(s.ask && !s.own)) { const was = open; open = was === k ? null : k; just = pending = writing = null; fold(was, draw); reveal(k); } };
+const tap = k => { const s = get(k); if (S.picking) { s.mark = !s.mark; draw(); } else if (!(s.ask && !s.own)) { const was = open; open = was === k ? null : k; just = pending = writing = null; const g = sel && spotOf(); sel = null; fold(g || was, draw); if (open) rise(open); reveal(k); } };
 $('doc').addEventListener('click', e => {
-  const b = e.target.closest('button'), d = b?.dataset, sp = e.target.closest('.s'); if (!b) { if (sp && !busy) tap(sp.dataset.k); return; }
+  const b = e.target.closest('button'), d = b?.dataset, sp = e.target.closest('.s'); if (!b) { if (sp && !busy && !dragged) tap(sp.dataset.k); return; }
   if (d.jump) { const el = $('doc').querySelector(`.s[data-k="${d.jump}"]`); glow(el); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   else if (d.pick) pick(d.pick, +d.i);
-  else if (d.undo) { const s = get(d.undo); s.n = s.o; s.why = ''; s.own = !!s.ask; shut([d.undo]); }
+  else if (d.undo) { const s = get(d.undo); turn(s, s.o); s.why = ''; s.own = !!s.ask; shut([d.undo]); }
   else if (d.again) { const s = get(d.again); for (const o of s.ask.options) if (o.also) for (const [, t] of list()) if (t.why === '和后面的数字统一' && t.n.includes(o.also[1])) { t.n = t.n.replace(o.also[1], o.also[0]); t.why = EXAMPLE.edits[t.o]?.[1] || ''; t.own = false; } // 一起改过的那句也退回去
     s.n = s.o; s.own = false; open = just = null; fold(d.again, draw); }
   else if (d.next) goNext();
+  else if (d.prev) { const s = get(d.prev); turn(s, s.was); s.why = '你改回了上一版'; s.own = true; shut([d.prev]); }
+  else if (d.whole) group(get(d.whole) && S.paras[d.whole.split('-')[0]].s.map((x, i) => [d.whole.split('-')[0] + '-' + i, x]).filter(([, x]) => x.n.trim()).map(([k]) => k));
+  else if (d.part) part('');
+  else if (d.halt) { sel.halt = true; call('stop').catch(() => {}); }
+  else if (d.back) { const l = sel.changed; for (const [k, x] of l) { const s = get(k); if (s.ask && !s.own) continue; turn(s, x.n); s.why = x.why; s.own = x.own; } for (const k of sel.asked) get(k).own = true; shut(l.map(x => x[0])); }
   else if (d.wish) wish(d.wish);
   else if (d.fix) wish(d.fix, fixOf(d.fix).ask);
-  else if (d.take) { const s = get(d.take); s.n = pending.to; s.why = '你要求改的'; s.own = true; shut([d.take]); }
+  else if (d.take) { const s = get(d.take), was = s.ask && !s.own; turn(s, pending.to); s.why = '你要求改的'; s.own = true; if (was) settle(d.take); else shut([d.take]); }
   else if (d.drop) { pending = null; fold(open, draw); }
-  else if (d.own) { const s = get(d.own), t = b.previousElementSibling.value.trim(); if (t) { s.n = t; s.why = '你自己写的'; s.own = true; settle(d.own); } }
-  else if (d.write) { writing = d.write; just = null; fold(writing, draw); $('c' + writing).querySelector('input').focus(); }
+  else if (d.own) { const s = get(d.own), t = b.previousElementSibling.value.trim(); if (t) { turn(s, t); s.why = '你自己写的'; s.own = true; settle(d.own); } }
+  else if (d.write) { writing = d.write; just = null; fold(writing, draw); $('c' + writing).querySelector('.mine').focus(); }
   else if (d.close) shut();
 });
-$('doc').addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.id === 'wish') wish(open); else if (e.target.classList.contains('s')) tap(e.target.dataset.k); });
+$('doc').addEventListener('input', e => { if (e.target.dataset.say) drafts.set(e.target.dataset.say, e.target.value); });
+$('doc').addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.dataset.say) wish(e.target.dataset.say); else if (e.target.classList.contains('mine')) e.target.nextElementSibling.click(); else if (e.target.classList.contains('s')) tap(e.target.dataset.k); });
 for (const [f, t] of [['f1', 'draft'], ['f2', 'req']]) $(f).onchange = async e => {
   const x = e.target.files[0]; if (!x) return;
   try { $(t).value = /\.docx$/i.test(x.name) ? await readDocx(x) : await x.text(); tip(); } catch { say('这个文件读不出来，可以直接把文字粘进来', true); } e.target.value = '';
@@ -338,16 +399,17 @@ async function sync() {
   const all = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))), seen = JSON.stringify(S.seen || []); if (all + seen === sent) return; posts++;
   await fetch(`/api/${LOCAL.job}/state`, { method: 'POST', body: `{"rev":${S.rev},"list":${all},"seen":${seen}}` }); sent = all + seen;
 }
-async function follow() { // AI 改好了，页面自己换上
-  const was = posts, typing = document.activeElement?.matches?.('#doc input'); // 正在写字，或者刚点过，就等下一轮，免得冲掉
-  try {
-    const r = await (await fetch(`/api/${LOCAL.job}?rev=${S?.rev ?? -1}`)).json(); if (r.error && !S) { $('tip').textContent = r.error; $('start').hidden = true; }
-    if (r.paras && was === posts && !typing && !busy) {
-      const old = S, mark = new Set(old?.picking && r.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : []), now = old ? new Map(list().map(([k, s]) => [k, s.n])) : null;
-      S = r; for (const k of mark) get(k).mark = true; sent = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))) + JSON.stringify(S.seen || []);
-      draw(now ? list().filter(([k, s]) => s.n !== now.get(k)).map(([k]) => k) : null); if (!old) back(); document.title = S.title || 'TrueInk';
-    } else if (S?.waiting && !busy) bar(); $('tip').textContent = ''; }
-  catch { if (S) { S.msg = '本机服务停了，在对话里说“打开 TrueInk”就能接着改'; bar(); S.msg = ''; } }
+async function pull(now) { // AI 改好了，页面自己换上
+  const was = posts, typing = document.activeElement?.matches?.('#doc input') || $('grab') && !$('grab').hidden; // 正在写字、选着字，或者刚点过，就等下一轮，免得冲掉
+  const r = await (await fetch(`/api/${LOCAL.job}?rev=${S?.rev ?? -1}`)).json(); if (r.error && !S) { $('tip').textContent = r.error; $('start').hidden = true; }
+  if (r.paras && (now || was === posts && !typing && !busy)) {
+    const old = S, mark = new Set(old?.picking && r.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : []), now = old ? new Map(list().map(([k, s]) => [k, s.n])) : null;
+    S = r; for (const k of mark) get(k).mark = true; sent = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))) + JSON.stringify(S.seen || []);
+    draw(now ? list().filter(([k, s]) => s.n !== now.get(k)).map(([k]) => k) : null); if (!old) back(); document.title = S.title || 'TrueInk';
+  } else if (S?.waiting && !busy) bar(); $('tip').textContent = '';
+}
+async function follow() {
+  try { await pull(); } catch { if (S) { S.msg = '本机服务停了，在对话里说“打开 TrueInk”就能接着改'; bar(); S.msg = ''; } }
   setTimeout(follow, 1500);
 }
 const boot = d => {

@@ -1,6 +1,6 @@
 ---
 name: trueink-polish-paper
-description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，只改该改的句子，拿不准的地方让用户在网页里点选，排版、表格、图片、公式不动。用户给了论文文件（Word、LaTeX、Markdown 等）说「润色」「改病句」「改通顺」「按学校要求改」「降 AI 率」，或说「$trueink」「/trueink」「打开 TrueInk」「真迹」「TrueInk 打不开」时使用，不用等他说出名字。Polish or proofread a thesis or paper file sentence by sentence, keeping the author's wording and layout.
+description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，只改该改的句子，拿不准的地方让用户在网页里点选，排版、表格、图片、公式不动。用户给了论文文件（Word、.md、.txt）说「润色」「改病句」「改通顺」「按学校要求改」「降 AI 率」，或说「$trueink」「/trueink」「打开 TrueInk」「真迹」「TrueInk 打不开」时使用，不用等他说出名字。Polish or proofread a thesis or paper file sentence by sentence, keeping the author's wording and layout.
 ---
 
 # TrueInk（真迹）
@@ -36,15 +36,14 @@ description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，
 
 1. 打开：`node "$TI/trueink.mjs" open "<论文>" --req "<学校要求>" --by "<你是哪个模型>"`。用户想去掉 AI 腔、降 AI 率，再加 `--ai`；要求文件里提到了会自动加
    - `--by` 写你现在真正用的模型名，会显示在页面上；不确定就写工具名（Codex、Claude Code、DeepSeek Harness），不要猜。
-   - 论文可以是 `.docx`、`.doc`、`.wps`、`.tex`、`.zip`（整个 LaTeX 项目）、`.md`、`.txt`、`.pdf`。LaTeX 分成好几个 `.tex` 的，先把整个文件夹打包成 `.zip` 再给；改完把 `.zip` 里变了的 `.tex` 放回去之前，先问用户。
-   - 用户给的是 PDF：先问一句有没有 Word 或 LaTeX 原稿，有就用原稿。只有 PDF 也能做，存出来的是修改对照表。
-   - 要求可以是文件；是用户嘴上说的，或者命令说读不了，你先整理成一个 `.txt` 再给。没有就不写。
+   - 论文只收 `.docx`、`.md`、`.txt`。`.doc`、`.wps` 请用户用 Word 或 WPS 另存为 `.docx`；PDF 问他要 Word 原稿；别的格式直说改不了。不要自己转好格式再改，排版会丢。
+   - 要求可以是文件，也是这三种格式；是用户嘴上说的，或者是 PDF、图片，你先整理成一个 `.txt` 再给。没有就不写。
    - 页面马上打开，显示原文。命令会打印任务号、`sentences.txt`、`requirements.txt` 的路径。
 2. 读这两个文件。用户当面说的要求优先，学校的要求其次。
    - 学校写了不能用 AI 润色：把那句原文告诉用户，问一次还改不改，然后照他说的做，不再重复提醒。
 3. 用户只要改某几句、某一段，就只改那几句。要的是全文，才改全文。
 4. 把改动写进一个 JSON（放系统临时目录），再 `node "$TI/trueink.mjs" apply <任务号> <改动.json>`。有退回的，改对再来一次；说还有句子带着 AI 常用词，把那几句再改顺一次。
-5. 告诉用户：直接改好几句，几处等他在页面里定。到这里就停，不要替他选。
+5. 告诉用户：直接改好几句，几处等他在页面里定；哪几句还不满意，在页面里拖着选中就能接着改，也能直接在卡片里问。到这里就停，不要替他选。
 
 长文章分几批，每批 40 句左右，前面几批加 `"more": true`，改好的先出现在页面上。
 
@@ -68,6 +67,8 @@ description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，
 - 数字、引用、限制条件、语气强弱、观点都不变；不加原文没有的信息。程序会再查一遍，变了的会自动转成提问。
 - 改后的句子只写普通文字，不写 LaTeX 命令和 Markdown 符号，`%`、`&` 照常写，程序会自己处理。
 - `⟦1⟧` 是句子里的公式、图、脚注、引用或排版命令（`sentences.txt` 每句后面写了是什么），改后的句子里要一个不少、顺序不变。
+- 一个编号还是一句：不合并句子，不调换顺序。要删掉一句，`to` 写空。
+- 查不了的直说查不了，不编文献、数据和出处。
 - 只有作者才知道的事，写成提问：没有出处的数字、说得太满的结论、前后矛盾、意思含糊。问题要具体，选项是能直接用的整句。整篇最多问 5 处，只问真正重要的。
 
 ## AI 率
@@ -91,6 +92,6 @@ description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，
 
 - 重新打开页面：`node "$TI/trueink.mjs" show`；看用户定了哪些：`status <任务号>`；关掉：`stop`。
 - 用户定完，在页面里点「存下来」，新文件放在原文旁边，名字带 `_润色`，不覆盖原文。
-- 认不了的格式，命令会说现在能改哪些，照原话告诉用户。
+- 认不了的格式，命令会说该怎么办，照原话告诉用户。
 - 数据都在这台电脑上：`$TI/data-home.txt` 里写的文件夹，没有这个文件就是 `~/.trueink/`，下面说的 `~/.trueink` 都指它。
 - 页面打不开：看 `~/.trueink/server.log`。端口被占：前面加 `TRUEINK_PORT=4199`。

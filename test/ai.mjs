@@ -1,7 +1,7 @@
 // 降 AI 率：哪些句子像 AI 写的，提示词有没有把话说清楚。不调用 AI，也不测分数。
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { polish } from '../polish.mjs';
+import { askCheck, askPart, askWish, polish } from '../polish.mjs';
 import { readFileSync } from 'node:fs';
 const { scan, judge } = createRequire(import.meta.url)('../web/check.js');
 const step = async (name, f) => { try { await f(); console.log('✓ ' + name); } catch (e) { console.log(`✗ ${name}\n  ${e.message}`); process.exit(1); } };
@@ -36,4 +36,13 @@ await step('改完自己再查一遍：还有这些词，就只拿那几句再�
 });
 await step('AI 自己加进来的这些词，拦下来问；原文就有的不算', () => { assert.match(judge('路线变短。', '此外，路线变短。').notes.join(), /套话是 AI 加的：“此外”/); assert.ok(!/套话/.test(judge('此外，路线变短了。', '此外，路线变短。').notes.join())); });
 await step('平常润色，提示词里没有这一套', async () => { const p = await run({ ai: false }); assert.ok(!/【/.test(p)); assert.ok(!/AI 率/.test(p)); });
+/* ---------- 问一句、改一句、改一段 ---------- */
+const paper = () => ({ rules: [], paras: [{ type: 'title', things: [], s: [{ o: '助餐路线研究', n: '助餐路线研究' }] }, para('开头第一句。', '前面写了 3 个食堂。'), para('隔得很远的一句。', '上一句。', '数据来自 4 个食堂⟦1⟧。', '下一句。'), para('再后面一段。', '最后一句。'), { type: 'ref', things: [], s: [{ o: '[1] 李某某. 综述.', n: '[1] 李某某. 综述.' }] }] });
+const talk = async (text, f = () => {}) => { const s = paper(); f(s.paras[2].s[2]); let p = ''; await askWish(async (_, x) => { p = x; return '{"say":"好","to":""}'; }, s, '2-2', text, '不用第一人称', new AbortController().signal); return p; };
+await step('只说怎么改：发出去的只有这句和前后几句，不发全文', async () => { const p = await talk('再短一点'); assert.match(p, /数据来自 4 个食堂⟦1⟧。/); assert.match(p, /上一句。/); assert.match(p, /下一句。/); assert.ok(!/开头第一句|最后一句|李某某/.test(p)); });
+await step('提问、要核对：给全文、参考文献和要求；引用写成人看得懂的样子', async () => { for (const q of ['前后数字一致吗？', '帮我核对引用']) { const p = await talk(q); assert.match(p, /3 个食堂/); assert.match(p, /李某某/); assert.match(p, /不用第一人称/); assert.match(p, /数据来自 4 个食堂\[1\]。/); } });
+await step('查不了的直说查不了，不编；只有作者知道的不替他定', async () => { const p = await talk('真的没人研究过吗？'); assert.match(p, /没有联网/); assert.match(p, /查不了/); assert.match(p, /不编/); assert.match(p, /不替他定/); });
+await step('知道刚才改了什么、为什么、问过什么', async () => { const p = await talk('为什么这么改？', x => Object.assign(x, { n: '数据取自 4 个食堂⟦1⟧。', why: '书面语', ask: { q: '3 个还是 4 个？', why: '前后不一', options: [{ label: '3 个', to: '数据来自 3 个食堂⟦1⟧。' }] }, talk: [{ q: '哪里不好？', a: '太口语。' }] })); for (const t of [/原句：数据来自/, /现在：数据取自/, /书面语/, /3 个还是 4 个？/, /哪里不好？/, /太口语。/]) assert.match(p, t); });
+await step('改一句、改一段，也不新加 AI 爱用的词', async () => { assert.match(await talk('再短一点'), /不要新加[^\n]*此外/); let p = ''; await askPart({ s: paper(), ids: ['2-0', '2-2'], text: '短一点', req: '', ask: async (_, x) => { p = x; return '{"edits":[]}'; }, signal: new AbortController().signal, put: () => {} }); assert.match(p, /不要新加[^\n]*此外/); assert.match(p, /不合并句子，不调换顺序/); assert.match(p, /<句子>\n2-0\t[^\n]*\n2-2\t[^\n]*\n<\/句子>/); });
+await step('核对一条要求：字数、参考文献几条由程序数好给它，看不到的让它直说', async () => { let p = ''; const say = await askCheck(async (_, x) => { p = x; return '{"say":" 够了 "}'; }, paper(), { text: '参考文献不少于 3 篇', look: '数一数' }, new AbortController().signal); assert.equal(say, '够了'); assert.match(p, /参考文献 1 条/); assert.match(p, /正文约 \d+ 字/); assert.match(p, /李某某/); assert.match(p, /字体[^\n]*看不到|看不到[^\n]*字体/); });
 console.log('降 AI 率通过。');

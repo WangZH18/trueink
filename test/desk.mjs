@@ -11,9 +11,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), APP = path.join(HERE,
 const url = `http://127.0.0.1:${PORT}`, seen = path.join(tmp, 'seen.txt'), mode = path.join(tmp, 'mode.txt'), setMode = m => fs.writeFileSync(mode, m); setMode('ok');
 // 假模型：看懂提示词里的编号，把“现在”改成“目前”；第 19 段提问
 const brain = `const reply = p => {
-  if (!p.includes('<句子>') && !p.includes('只提取') && !p.includes('只改这一句')) return '{"ok":true}';
+  if (!p.includes('<句子>') && !p.includes('只提取') && !p.includes('<这一句>') && !p.includes('<这条要求>')) return '{"ok":true}';
+  if (p.includes('<这条要求>')) return JSON.stringify({ say: '有 ' + (p.match(/参考文献 (\\d+) 条/) || [])[1] + ' 条，够了。' });
   if (p.includes('只提取')) return JSON.stringify(p.includes('禁止使用 AI') ? { polish: 'no', quote: '禁止使用 AI 润色', rules: [] } : { polish: 'unknown', rules: [{ text: '不用第一人称', kind: 'person' }] });
-  if (p.includes('只改这一句')) return '好的：{"to":"改短了。"}';
+  const told = (p.match(/<作者说的>\\n([^]*?)\\n<\\/作者说的>/) || [])[1], asking = /为什么/.test(told);
+  if (p.includes('<这一句>')) return asking ? '{"say":"原句太口语。","to":""}' : '好的：{"say":"短了一点。","to":"改短了。"}';
+  if (told) { const l = [...p.split('<句子>')[1].split('</句子>')[0].matchAll(/^(\\d+-\\d+)\\t([^\\t\\n]*)/gm)]; return JSON.stringify(asking ? { say: '这几句讲的是背景。', edits: [] } : { say: '都短了。', edits: l.map(x => ({ id: x[1], to: /编数字/.test(told) ? x[2] + '共 999 人。' : '短：' + x[2], why: '更短' })) }); }
   const list = [...p.split('<句子>')[1].matchAll(/^(\\d+-\\d+)\\t([^\\t\\n]*)/gm)];
   return '\`\`\`json\\n' + JSON.stringify({ edits: [...list.filter(x => x[2].includes('现在')).map(x => ({ id: x[1], to: x[2].replace('现在', '目前'), why: '书面语' })), { id: '999-0', to: '乱写的编号' }], asks: list.filter(x => x[1] === '19-0').map(x => ({ id: x[1], q: '怎么来的？', options: [{ label: '食堂给的', to: x[2] + '由食堂提供。' }] })) }) + '\\n\`\`\`';
 };`;
@@ -87,7 +90,38 @@ await step('余额不够：说清楚，换个模型接着改', async () => { set
 await step('没登录：告诉你去登录', async () => { setMode('login'); const j = await make({ model: 'claude' }); assert.match((await settled(j)).run.error, /登录/); setMode('ok'); });
 await step('学校写了不能用 AI：先问一次，照你说的做', async () => { const j = await make({ model: 'claude', req: '禁止使用 AI 润色' }); const s = await settled(j); assert.equal(s.run.quote, '禁止使用 AI 润色'); assert.equal(s.paras[3].s[0].n, s.paras[3].s[0].o); await post(`/api/${j}/run`, { go: true }); assert.match((await until(j, x => !x.run.on && !x.run.quote)).paras[3].s[0].n, /^目前/); });
 await step('只改几句：没划到的不动', async () => { const j = await make({ model: 'claude', some: true }); let s = await get('/api/' + j); assert.equal(s.picking, true); await post(`/api/${j}/run`, { ids: ['19-0'] }); s = await until(j, x => x.run && !x.run.on && !x.waiting); assert.equal(s.picking, false); assert.equal(s.paras[3].s[0].n, s.paras[3].s[0].o); assert.ok(s.paras[19].s[0].ask); });
-await step('单独改一句：你说要求，只回这一句', async () => { assert.equal((await post(`/api/${a}/wish`, { id: '3-0', text: '再短一点' })).to, '改短了。'); });
+await step('单独改一句：你说要求，只回这一句；问为什么，就只回答；说过的话留着', async () => {
+  assert.equal((await post(`/api/${a}/wish`, { id: '3-0', text: '再短一点' })).to, '改短了。'); const r = await post(`/api/${a}/wish`, { id: '3-0', text: '为什么这么改？' }); assert.equal(r.say, '原句太口语。'); assert.equal(r.to, '');
+  const s = await get('/api/' + a); assert.match(s.paras[3].s[0].n, /^目前/, '没点换上就不动'); assert.deepEqual(s.paras[3].s[0].talk, [{ q: '再短一点', a: '短了一点。' }, { q: '为什么这么改？', a: '原句太口语。' }]); assert.match((await post(`/api/${a}/wish`, { id: '3-0', text: ' ' })).error, /先写/);
+});
+const line = (s, k) => { const [x, y] = k.split('-'); return s.paras[x].s[y]; };
+await step('选一段一起改：只动选中的，在现在这一版上改，能退回上一版；要你定的不替你定', async () => {
+  const j = await make({ model: 'claude' }); let s = await settled(j); const was = line(s, '3-1').n; await post(`/api/${j}/state`, { rev: s.rev, list: [{ id: '3-0', n: '我自己写的。', own: true }] });
+  const r = await post(`/api/${j}/part`, { ids: ['3-0', '3-1', '19-0'], text: '短一点' }); assert.equal(r.say, '都短了。', r.error); assert.deepEqual(r.changed, ['3-0', '3-1']); const t = await get('/api/' + j);
+  assert.equal(line(t, '3-0').n, '短：我自己写的。'); assert.equal(line(t, '3-0').was, '我自己写的。'); assert.equal(line(t, '3-1').n, '短：' + was); assert.ok(line(t, '19-0').ask && !line(t, '19-0').own); assert.deepEqual(t.run, s.run, '全文改到哪了，不受影响');
+  s.paras.forEach((p, x) => p.s.forEach((y, z) => { if (!['3-0', '3-1'].includes(`${x}-${z}`)) assert.equal(line(t, `${x}-${z}`).n, y.n); })); assert.match(fs.readFileSync(path.join(HOME, j, 'log.jsonl'), 'utf8'), /你选了几句让 AI 改/);
+  await post(`/api/${j}/state`, { rev: t.rev, list: [{ id: '3-0', n: '再换一句。', own: true }] }); assert.equal(line(await get('/api/' + j), '3-0').was, '短：我自己写的。');
+});
+await step('选一段提问：只回答，一个字不动；不写要求，就照平常那样润色', async () => {
+  const j = await make({ model: 'claude', some: true }); let s = await get('/api/' + j); const r = await post(`/api/${j}/part`, { ids: ['3-0', '3-1'], text: '为什么要写这几句？' }); assert.equal(r.say, '这几句讲的是背景。'); assert.deepEqual(r.changed, []); assert.deepEqual((await get('/api/' + j)).paras, s.paras);
+  assert.deepEqual((await post(`/api/${j}/part`, { ids: ['3-0', '3-1'] })).changed, ['3-0']); assert.match(line(await get('/api/' + j), '3-0').n, /^目前/); assert.match((await post(`/api/${j}/part`, { ids: ['99-0'] })).error, /先选/);
+});
+await step('选一段改，意思变了照样拦下来问，手上这一版不丢', async () => {
+  const j = await make({ model: 'claude', some: true }), s = await get('/api/' + j); await post(`/api/${j}/state`, { rev: s.rev, list: [{ id: '3-0', n: '我自己写的。', own: true }] }); const r = await post(`/api/${j}/part`, { ids: ['3-0'], text: '编数字' }); assert.deepEqual(r.asked, ['3-0']);
+  const x = line(await get('/api/' + j), '3-0'); assert.equal(x.n, '我自己写的。'); assert.match(x.ask.why, /999/); assert.deepEqual(x.ask.options.map(o => o.to), ['我自己写的。共 999 人。', '我自己写的。']);
+});
+await step('正在改的时候不能再选一段；选的这一段也能停', async () => {
+  setMode('hang'); const j = await make({ model: 'claude' }); await until(j, s => s.run?.on); assert.match((await post(`/api/${j}/part`, { ids: ['3-0'] })).error, /正在改/); await post(`/api/${j}/stop`); await until(j, x => !x.run.on);
+  const p = post(`/api/${j}/part`, { ids: ['3-0'], text: '短' }); await new Promise(r => setTimeout(r, 400)); await post(`/api/${j}/stop`); const r = await p; assert.deepEqual(r.changed, []); assert.ok(!r.error, r.error); setMode('ok'); assert.ok((await get('/api/' + j)).run.todo.length, '没改完的还能接着改');
+});
+await step('要核对的那条要求，能让模型对着全文看一眼；话留着', async () => {
+  const j = await make({ model: 'claude', req: '不用第一人称' }); await settled(j); const r = await post(`/api/${j}/check`, { text: '参考文献不少于 3 篇' }); assert.match(r.say, /^有 \d+ 条/, r.error); assert.equal((await get('/api/' + j)).help['参考文献不少于 3 篇'], r.say);
+});
+await step('以前放进来的 PDF、LaTeX 还在：能看、能接着改、能导出记录；存不了的说清楚', async () => {
+  const j = await make({ model: 'claude' }); await settled(j); const f = path.join(HOME, j, 'state.json'), t = JSON.parse(fs.readFileSync(f)); fs.renameSync(path.join(HOME, j, 'original.docx'), path.join(HOME, j, 'original.pdf')); fs.writeFileSync(f, JSON.stringify({ ...t, ext: '.pdf', name: '旧的.pdf', file: path.join(HOME, j, '旧的.pdf') }));
+  assert.ok((await get('/api/projects')).list.some(x => x.job === j && x.name === '旧的.pdf')); assert.match(line(await get('/api/' + j), '3-0').n, /^目前/); assert.equal((await post(`/api/${j}/wish`, { id: '3-0', text: '短' })).to, '改短了。'); assert.match((await post(`/api/${j}/export`)).error, /\.pdf[^]*复制全文/); assert.ok(fs.existsSync((await post(`/api/${j}/log`)).file));
+});
+await step('放错格式，页面说得清怎么办', async () => { const w = (await get('/api/settings')).why; assert.match(w['.doc'], /另存为/); for (const [n, t] of [['a.doc', /另存为 \.docx/], ['a.pdf', /Word 原稿/], ['a.tex', /只能改 Word/]]) assert.match((await post('/api/projects', { name: n, data, model: 'claude' })).error, t); assert.match((await post('/api/projects', { name: 'a.docx', data, reqName: '要求.pdf', reqData: data, model: 'claude' })).error, /要求/); });
 await step('改的时候能停；服务重开后能接着改', async () => {
   setMode('hang'); const j = await make({ model: 'claude' }); await until(j, s => s.run?.on); await post(`/api/${j}/stop`); let s = await until(j, x => !x.run.on); assert.ok(s.run.todo.length); assert.ok(!s.run.error);
   await post(`/api/${j}/run`); await until(j, x => x.run.on); cli('stop'); setMode('ok'); const f = path.join(HOME, j, 'state.json'), t = JSON.parse(fs.readFileSync(f)); t.run.on = true; fs.writeFileSync(f, JSON.stringify(t)); cli(); // 像突然断电那样 s = await get('/api/' + j); assert.equal(s.run.on, false); assert.match(s.run.error, /断了/); await post(`/api/${j}/run`); assert.match((await until(j, x => !x.run.on && !x.run.error)).paras[3].s[0].n, /^目前/);
@@ -101,10 +135,9 @@ await step('只粘一段文字也行：照样改，存出来是纯文本', async
   const r = await post('/api/projects', { text: '现在老年人越来越多了，社区开始搞助餐。\n结果还不错。', model: 'claude' }); assert.ok(r.job, r.error); const s = await settled(r.job); assert.match(s.paras[0].s[0].n, /^目前/); assert.match(s.title, /^现在老年人/);
   const x = await post(`/api/${r.job}/export`); assert.match(x.file, /_润色\.txt$/); assert.match(fs.readFileSync(x.file, 'utf8'), /^目前老年人/); assert.match((await post('/api/projects', { text: '  ', model: 'claude' })).error, /先/); assert.match((await post('/api/projects', { text: '太短', model: 'claude' })).error, /完整的句子/);
 });
-await step('读不全的文件，页面上说一次', async () => { const r = await post('/api/projects', { name: 'a.pdf', data: fs.readFileSync(path.join(HERE, 'samples/paper.pdf')).toString('base64'), some: true, model: 'claude' }); const s = await get('/api/' + r.job); assert.ok(s.note, r.error); await post(`/api/${r.job}/noted`); assert.equal((await get('/api/' + r.job)).note, ''); });
 await step('删了先进回收站，能找回；彻底删除只认回收站里的', async () => { assert.ok((await post(`/api/${a}/purge`)).error); await post(`/api/${a}/trash`); let p = await get('/api/projects'); assert.ok(!p.list.some(x => x.job === a)); assert.equal(p.trash[0].job, a); await post(`/api/${a}/restore`); assert.ok((await get('/api/projects')).list.some(x => x.job === a)); await post(`/api/${a}/trash`); await post(`/api/${a}/purge`); assert.ok(!fs.existsSync(path.join(HOME, a))); });
 await step('在对话里一句话：指定模型就由页面自己改', async () => { const f = path.join(tmp, '小王.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--with', 'claude'); const j = o.match(/任务号 (\S+)/)[1]; assert.match((await settled(j)).paras[3].s[0].n, /^目前/); assert.throws(() => execFileSync(process.execPath, [path.join(APP, 'trueink.mjs'), 'open', f, '--with', 'deepseek'], { env, encoding: 'utf8', stdio: 'pipe' }), /密钥/); });
-await step('别的网站不能新建、不能改设置；坏文件说人话', async () => { for (const p of ['/api/projects', '/api/settings', `/api/projects`]) assert.equal((await fetch(url + p, { method: 'POST', headers: { origin: 'http://evil.example' }, body: '{}' })).status, 403); assert.match((await post('/api/projects', { name: 'x.xyz', data })).error, /还不认/); assert.ok((await post('/api/projects', { name: 'x.docx', data: 'AAAA' })).error); assert.equal((await get('/api/projects')).list.filter(x => x.name === 'x.docx').length, 0); });
+await step('别的网站不能新建、不能改设置；坏文件说人话', async () => { for (const p of ['/api/projects', '/api/settings', `/api/projects`]) assert.equal((await fetch(url + p, { method: 'POST', headers: { origin: 'http://evil.example' }, body: '{}' })).status, 403); assert.match((await post('/api/projects', { name: 'x.xyz', data })).error, /只能改 Word/); assert.ok((await post('/api/projects', { name: 'x.docx', data: 'AAAA' })).error); assert.equal((await get('/api/projects')).list.filter(x => x.name === 'x.docx').length, 0); });
 const conf = () => JSON.parse(fs.readFileSync(path.join(HOME, 'settings.json'), 'utf8'));
 await step('没配置过：润色就用对话那个；页面上写着实际是哪个模型', async () => {
   const c = conf(); delete c.use; fs.writeFileSync(path.join(HOME, 'settings.json'), JSON.stringify(c)); cli();

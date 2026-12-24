@@ -140,19 +140,16 @@ node trueink.mjs
 | 文件 | 存出来是什么 |
 |---|---|
 | Word `.docx` | 新的 `.docx`，排版不动 |
-| 老 Word `.doc`、WPS `.wps` | 新的 `.docx`。电脑上要有 Word、WPS 或 LibreOffice 帮忙转 |
-| LaTeX `.tex`，或整个项目的 `.zip`（Overleaf 能直接下载） | 同样的 `.tex` 或 `.zip`，公式、命令、引用不动 |
-| Markdown `.md`、纯文本 `.txt` | 同样的格式 |
-| PDF `.pdf` | 一份 Word 修改对照表：第几页、原句、改后。照着改原稿 |
+| Markdown `.md`、纯文本 `.txt` | 同样的格式，标题、公式、代码、链接都不动 |
 
-只改一小段，就在首页点“粘一段文字”。Google 文档、腾讯文档、飞书，先下载成 Word。
+老 Word `.doc` 和 WPS `.wps`，先用 Word 或 WPS 另存为 `.docx`。只改一小段，就在首页点“粘一段文字”。Google 文档、腾讯文档、飞书，先下载成 Word。
 
 <details>
 <summary>先拿自己的论文试试，看排版会不会乱</summary>
 
 ```bash
 node test/gates.mjs "你的论文.docx"
-node test/formats.mjs "你的论文.tex"   # 别的格式用这个
+node test/formats.mjs "你的论文.md"    # .md 和 .txt 用这个
 ```
 
 它把每一句都改一下，再检查排版、表格、图片、公式、脚注有没有被碰到。不会改你的文件。
@@ -184,7 +181,7 @@ node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 
 ## 现在还做不到的
 
-- **扫描的 PDF 改不了**。它其实是一张张照片，程序读不到里面的字。有些 Overleaf 导出的中文 PDF 也读不出来，请直接放 LaTeX 源文件。
+- **PDF 和 LaTeX 改不了**。只收 Word、`.md` 和 `.txt`，这三种能保证改完排版不乱。
 - **排版要你自己调**。学校要求宋体小四、1.5 倍行距，它会提醒你核对，但不会替你改，要在 Word 里自己设。
 - **只改正文**。题目、各级标题、表格、图表名、参考文献和文本框里的字都不动。
 - **测不了 AI 率，也不保证能降多少**。它只能把像 AI 写的句子改得顺畅自然，数字以学校的平台为准。

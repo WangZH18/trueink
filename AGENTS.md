@@ -16,15 +16,13 @@
 |---|---|
 | `SKILL.md` | AI 怎么读要求、怎么改、什么该问用户 |
 | `trueink.mjs` | 命令行、本机服务、存取任务（`~/.trueink/<任务号>/`） |
-| `formats.mjs` | 认得哪些格式。加格式就在表里加一行 |
+| `formats.mjs` | 认得哪些格式：只收 Word、`.md`、`.txt`，别的说清楚怎么办 |
 | `models.mjs`、`platform.mjs` | 调用用户自己的模型。只有这里碰 AI；`platform.mjs` 在电脑上找 `claude`、`codex` |
-| `polish.mjs` | 页面自己改时的提示词（包括去 AI 腔）、分批、断了接着改 |
+| `polish.mjs` | 页面自己改时的提示词（包括去 AI 腔、改一句、改一段、问一句）、分批、断了接着改 |
 | `web/home.html` | 首页：新建、选模型、全部论文、回收站 |
 | `docx.mjs` | 读写 Word。只替换文字，别的字节原样留着 |
-| `doc.mjs` | 老 Word 和 WPS：请电脑上的 Word、WPS 或 LibreOffice 转成 `.docx` |
-| `source.mjs` | LaTeX、Markdown、纯文本共用：记位置、只换字、改完再读一遍核对、GBK 编码 |
-| `tex.mjs`、`md.mjs`、`txt.mjs` | 各格式怎么认出正文。不认得的一律留在原处不改 |
-| `pdf.mjs` | 只读 PDF，存成修改对照表 |
+| `source.mjs` | Markdown、纯文本共用：记位置、只换字、改完再读一遍核对、GBK 编码 |
+| `md.mjs`、`txt.mjs` | 各格式怎么认出正文。不认得的一律留在原处不改 |
 | `sheet.mjs` | 存成 Excel 表，修改记录用 |
 | `test/formats.mjs`、`test/samples/` | 上面这些格式的过关测试和样例 |
 | `web/app.js`、`web/index.html` | 页面。网页版 demo 和本机版共用，本机版有 `window.TRUEINK` |
@@ -37,6 +35,7 @@
 | `test/rules.mjs` | 学校的要求：没满足、要核对、已满足分得对不对 |
 | `test/flow.mjs` | 从打开到存成 Word 走一遍 |
 | `test/desk.mjs` | 工作台：建项目、换模型、接着改、回收站。用假模型，不花额度 |
+| `test/page.mjs` | 真开浏览器点一遍页面。要有 playwright，不在 `npm test` 里，改了页面就自己跑 |
 
 ## 规矩
 

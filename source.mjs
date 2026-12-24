@@ -1,4 +1,4 @@
-// LaTeX、Markdown、纯文本共用：记住每个字在原文件的哪个位置，改的时候只换那几个字，别的一个字节不动。
+// Markdown 和纯文本共用：记住每个字在原文件的哪个位置，改的时候只换那几个字，别的一个字节不动。
 //
 // 每段是 { type, atoms, file }。atoms 里是字 { c, from, to } 和整个留在原处的东西 { kind, label, from, to }。
 // 排版命令、注释这类不给人看的，解析时直接跳过，不进 atoms，所以永远留在原处。
@@ -29,7 +29,7 @@ export function decodeText(buf) {
 export const CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f“”‘’—…]/;
 const HEAD = /^(第.{1,3}[章节]|[一二三四五六七八九十]+、|[（(][一二三四五六七八九十]+[)）]|\d+(\.\d+)*[\s、.])/;
 export const isRefs = t => /^(\d+\.?\s*)?(参\s*考\s*文\s*献|references|bibliography)\s*[:：]?$/i.test(t.trim());
-// 没有样式可看的（纯文本、PDF）按样子猜；规则和 docx.mjs 一样
+// 没有样式可看的（纯文本）按样子猜；规则和 docx.mjs 一样
 export function guess(paras) {
   let refs = false, first = true;
   for (const p of paras) {
@@ -54,7 +54,7 @@ export function toView(paras) {
 }
 
 /* ---------- 改 ---------- */
-// doc：{ files:[{ text, enc }], paras, view, lang }。lang：{ parse(files) → paras, encode(字, 文件) → 写进去的样子, join(前面, 后面) → 中间要不要垫东西 }
+// doc：{ files:[{ text, enc }], paras, view, lang }。lang：{ parse(files) → paras, encode(字, 文件) → 写进去的样子 }
 function patch(doc, edits) {
   const change = doc.files.map(() => ({ del: new Map(), ins: new Map() }));
   for (const e of edits) {
@@ -68,9 +68,9 @@ function patch(doc, edits) {
   }
   return doc.files.map((f, x) => {
     const { del, ins } = change[x], stops = [...new Set([...del.keys(), ...ins.keys()])].sort((a, b) => a - b); if (!stops.length) return f;
-    let out = '', at = 0, edge = false; const add = (t, hot) => { if (!t) return; if (hot || edge) out += doc.lang.join?.(out, t) || ''; out += t; };
-    for (const s of stops) { add(f.text.slice(at, s), false); if (s > at) edge = false; at = Math.max(at, s); if (ins.has(s)) { add(ins.get(s), true); edge = true; } if (del.has(s)) { at = del.get(s); edge = true; } }
-    add(f.text.slice(at), false); return { ...f, text: out };
+    let out = '', at = 0;
+    for (const s of stops) { out += f.text.slice(at, s); at = Math.max(at, s); if (ins.has(s)) out += ins.get(s); if (del.has(s)) at = del.get(s); }
+    return { ...f, text: out + f.text.slice(at) };
   });
 }
 const even = s => s.replace(/\s+/g, ' ').replace(/(?<=[\u2e80-\u9fff\uff00-\uffef\u3000-\u303f]) | (?=[\u2e80-\u9fff\uff00-\uffef\u3000-\u303f])/g, '').trim();
@@ -92,11 +92,8 @@ export function applySource(doc, edits) {
     const odd = [...e.to].find(c => !canWrite(c, doc.files[doc.paras[k].file].enc)); if (odd) { no(e, `原文件是 GBK 编码，写不了“${odd}”这个字`); continue; }
     good.push(e);
   }
-  let keep = good, files = patch(doc, keep);
-  if (!sound(doc, files, keep)) { // 有哪句会弄乱排版：一句句试，只把那句退回
-    keep = []; for (const e of good) sound(doc, patch(doc, [e]), [e]) ? keep.push(e) : no(e, '改后的字会被当成排版符号，这句没改');
-    files = patch(doc, keep); if (!sound(doc, files, keep)) { keep.forEach(e => no(e, '和别的改动放在一起会弄乱排版，没改')); keep = []; files = doc.files; }
-  }
+  const keep = []; let files = doc.files; // 有哪句会弄乱排版：对半分着试，只把那句退回
+  (function add(l) { const f = patch(doc, [...keep, ...l]); if (sound(doc, f, [...keep, ...l])) { keep.push(...l); files = f; } else if (l.length < 2) no(l[0], '改后的字会被当成排版符号，这句没改'); else { const m = l.length >> 1; add(l.slice(0, m)); add(l.slice(m)); } })(good);
   return { files, done: keep.map(e => e.id), refused };
 }
 export const toBuffer = f => encodeText(f.text, f.enc);
