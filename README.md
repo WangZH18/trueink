@@ -2,7 +2,7 @@
 
 润色论文，不改变你的意思，也不弄乱排版。
 
-在 Codex 或 Claude Code 里说一句“润色这篇论文”，浏览器会打开你的论文：
+在 Claude Code、Codex 或 DeepSeek Harness 里说一句“润色这篇论文”，浏览器会打开你的论文：
 
 - 有把握的句子直接改好，段落旁边画一条细灰线；
 - 拿不准的地方标红，在原句下面问你，点一下就换那一句；
@@ -16,15 +16,29 @@
 
 ## 安装
 
-需要 Node.js 18 或以上。下载后在文件夹里运行：
+需要 Node.js 18 或以上。Claude Code、Codex、DeepSeek Harness 都能用，一条命令三个一起装好。
+
+让 AI 帮你装，把这句话发给它：
+
+> 把 https://github.com/WangZH18/trueink 下载到我电脑上，照 README 的“安装”帮我装好。先问我数据放哪个文件夹。
+
+自己装，下载后在文件夹里运行：
 
 ```bash
 node install.mjs
 ```
 
-第一次打开会先让你选数据放哪；让 AI 帮你装的，它会问你。不挑就用默认的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`）。一篇论文一个文件夹。首页最下面写着在哪，能直接打开，也能换地方，以前的论文会一起复制过去。
+| 工具 | 装到哪 | 怎么叫出来 | 第一次会问你什么 |
+|---|---|---|---|
+| Claude Code | `~/.claude/skills/trueink` | 说“润色这篇论文”，或打 `/trueink` | 能不能运行这条命令，点同意 |
+| Codex | `~/.agents/skills/trueink-polish-paper` | 说“润色这篇论文”，或打 `$trueink` 选弹出来的那个 | 能不能在沙箱外运行，点同意 |
+| DeepSeek Harness | 和 Codex 共用一份 | 说“润色这篇论文”，或打 `/trueink` 选弹出来的那个 | 能不能用 `danger-full-access` 运行这一条，点同意 |
 
-新开一个对话，把论文给它，说“润色这篇论文”。也可以打 `$trueink`（Codex）、`/trueink`（Claude Code）。Codex 会问能不能在沙箱外运行，同意就行。
+要在沙箱外运行，是因为它得在你电脑上开一个网页、把论文存进你选的文件夹。名字里带 `polish-paper`，是因为新版 Codex 只给 AI 看技能的名字，不写清楚它不会自动用。
+
+更新：下载新的盖上去，再运行一次 `node install.mjs`。卸载：`node install.mjs remove`，论文和修改记录不会删。
+
+第一次打开会先让你选数据放哪；让 AI 帮你装的，它会问你。不挑就用默认的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`）。一篇论文一个文件夹。首页最下面写着在哪，能直接打开，也能换地方，以前的论文会一起复制过去。
 
 不想开对话，就直接打开首页：
 
@@ -54,7 +68,7 @@ Google 文档、腾讯文档、飞书：先下载成 Word。
 
 | 选哪个 | 要准备什么 |
 |---|---|
-| 和对话用的一样 | 什么都不用（默认） |
+| 和对话用的一样 | 什么都不用（默认）。用 DeepSeek Harness 时，对话里改不用填；从首页改要填一次 DeepSeek 密钥，它自己存的那份别的程序读不到 |
 | Claude | 电脑上装好并登录 Claude Code |
 | GPT（Codex） | 电脑上装好并登录 Codex |
 | Claude（密钥）、DeepSeek、GPT（密钥） | 填一次密钥 |

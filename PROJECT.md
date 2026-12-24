@@ -101,6 +101,16 @@
 
 页面和 Word 里都不附“AI 使用说明”。学校要求写的，由用户自己写。
 
+## 三个工具怎么认出技能（2026-12-24 查源码、真装过一遍）
+
+| 工具 | 读哪里 | 要留意 |
+|---|---|---|
+| Claude Code 2.1.358 | `~/.claude/skills`，换过位置的看 `CLAUDE_CONFIG_DIR` | 给 AI 看名字和说明 |
+| Codex 0.180.0 | `~/.agents/skills` | 0.176 起[默认只给 AI 看名字](https://learn.chatgpt.com/docs/build-skills.md)，所以技能名写成 `trueink-polish-paper` |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.3.0-rc.4 | `~/.agents/skills` 和 `~/.dsh/skills`，环境变量 `DSH_AGENTS_HOME`、`DSH_HOME` | 说明只读前 500 字；还是预览版，以后可能会变；命令行不认页面里存的密钥 |
+
+三个都接假模型走过：认出技能、读到说明、运行命令打开论文。Codex 只核对了认出技能和读到说明，没让它真的运行命令。真模型没试。
+
 ## 名字
 
 **TrueInk（真迹）**，命令名 `trueink`。用户 2026-12-24 选定。npm 上没被占，商标没查。

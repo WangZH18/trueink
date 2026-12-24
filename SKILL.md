@@ -1,5 +1,5 @@
 ---
-name: trueink
+name: trueink-polish-paper
 description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，只改该改的句子，拿不准的地方让用户在网页里点选，排版、表格、图片、公式不动。用户给了论文文件（Word、LaTeX、Markdown 等）说「润色」「改病句」「改通顺」「按学校要求改」「降 AI 率」，或说「$trueink」「/trueink」「打开 TrueInk」「真迹」「TrueInk 打不开」时使用，不用等他说出名字。Polish or proofread a thesis or paper file sentence by sentence, keeping the author's wording and layout.
 ---
 
@@ -7,7 +7,11 @@ description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，
 
 `$TI` 是程序文件夹：这份 SKILL.md 旁边有 `trueink.mjs`，就是这个文件夹；没有的话，用上面「程序文件夹」那一行写的路径。你负责读要求、改句子；用户在浏览器里看结果、做决定。跟用户说话用中文、大白话、短句。
 
-**权限**：命令会在后台开本机服务（`http://127.0.0.1:4188`）、写 `~/.trueink/`、打开浏览器。你的命令跑在沙箱里的话，这几条要申请在沙箱外运行。
+**权限**：命令会在后台开本机服务（`http://127.0.0.1:4188`）、往用户选的数据文件夹里写、打开浏览器，在沙箱里做不成。每条命令都直接申请在沙箱外运行，理由写“打开 TrueInk 页面，把论文存在本机”：
+
+- Codex：`sandbox_permissions` 用 `require_escalated`，写上 `justification`。
+- DeepSeek Harness：先照常运行；报 `[sandbox: file access denied …]`，或者命令说“沙箱里开不起来”，就把同一条命令再跑一次，`sandbox_permissions` 用 `danger-full-access`，写上 `justification`。用户不同意就停下，不要换别的办法绕过去。
+- Claude Code：没开沙箱就直接运行，用户点同意即可。
 
 ## 第一次用
 
@@ -31,7 +35,7 @@ description: TrueInk（真迹）：润色论文、开题报告、投稿稿件，
 ## 润色一篇
 
 1. 打开：`node "$TI/trueink.mjs" open "<论文>" --req "<学校要求>" --by "<你是哪个模型>"`。用户想降 AI 率，或学校要求里限了 AI 率，再加 `--ai`
-   - `--by` 写你现在真正用的模型名，会显示在页面上；不确定就写工具名（Codex、Claude Code），不要猜。
+   - `--by` 写你现在真正用的模型名，会显示在页面上；不确定就写工具名（Codex、Claude Code、DeepSeek Harness），不要猜。
    - 论文可以是 `.docx`、`.doc`、`.wps`、`.tex`、`.zip`（整个 LaTeX 项目）、`.md`、`.txt`、`.pdf`。LaTeX 分成好几个 `.tex` 的，先把整个文件夹打包成 `.zip` 再给；改完把 `.zip` 里变了的 `.tex` 放回去之前，先问用户。
    - 用户给的是 PDF：先问一句有没有 Word 或 LaTeX 原稿，有就用原稿。只有 PDF 也能做，存出来的是修改对照表。
    - 要求可以是文件；是用户嘴上说的，或者命令说读不了，你先整理成一个 `.txt` 再给。没有就不写。

@@ -40,7 +40,7 @@ const api = http.createServer(async (q, r) => {
   for (let i = 0; i < t.length; i += 7) r.write('data: ' + JSON.stringify({ choices: [{ delta: { content: t.slice(i, i + 7) } }] }) + '\n\n'); r.end('data: [DONE]\n\n');
 }).listen(0, '127.0.0.1'); await new Promise(r => api.once('listening', r)); const base = `http://127.0.0.1:${api.address().port}/v1`;
 const env = { ...process.env, TRUEINK_HOME: HOME, TRUEINK_PORT: String(PORT), TRUEINK_NO_BROWSER: '1', TRUEINK_CLAUDE: cliFake('claude'), TRUEINK_CODEX: cliFake('codex'), CLAUDECODE: '1', CODEX_SANDBOX: 'x' };
-for (const k of ['DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_THREAD_ID']) delete env[k];
+for (const k of ['CLAUDE_CONFIG_DIR', 'DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_SHELL', 'DSH_SESSION_ID', 'DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_THREAD_ID']) delete env[k];
 delete env.CODEX_SANDBOX; // 当作在 Claude Code 的对话里
 // 用 spawnSync 会卡住同进程里的假接口，但命令行只开服务、不等模型，所以没事
 const cli = (...a) => execFileSync(process.execPath, [path.join(APP, 'trueink.mjs'), ...a], { env, encoding: 'utf8' });
@@ -97,6 +97,12 @@ await step('没配置过：润色就用对话那个；页面上写着实际是�
   const f = path.join(tmp, '小张.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--by', 'DeepSeek V4'), j = o.match(/任务号 (\S+)/)[1], s = await get('/api/' + j); assert.equal(s.by, 'DeepSeek V4'); assert.ok(!s.run); assert.match(o, /你来改/);
 });
 await step('换到 Codex 里对话，“和对话一样”跟着换', async () => { const e = { ...env, CODEX_THREAD_ID: 'x' }; delete e.CLAUDECODE; execFileSync(process.execPath, [path.join(APP, 'trueink.mjs')], { env: e }); assert.match((await get('/api/settings')).models[0].name, /Codex/); cli(); assert.match((await get('/api/settings')).models[0].name, /Claude Code/); });
+await step('在 DeepSeek Harness 里对话：对话里的 AI 自己改；首页的“和对话一样”走 DeepSeek，没填密钥就让他填', async () => {
+  const e = { ...env, DSH_SHELL: '1', DSH_SESSION_ID: 'session-1' }; delete e.CLAUDECODE; const f = path.join(tmp, '小陈.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f);
+  const o = execFileSync(process.execPath, [path.join(APP, 'trueink.mjs'), 'open', f, '--by', 'deepseek-v4-pro'], { env: e, encoding: 'utf8' }); assert.match(o, /你来改/); assert.equal((await get('/api/' + o.match(/任务号 (\S+)/)[1])).by, 'deepseek-v4-pro');
+  let m = (await get('/api/settings')).models[0]; assert.match(m.name, /DeepSeek Harness/); assert.equal(m.ready, false); assert.match(m.why, /密钥/); assert.equal(m.via, 'deepseek'); assert.match((await post('/api/projects', { text: '本文分析路线。', model: 'same' })).error || (await get('/api/projects')).list[0].run?.error || '', /密钥/);
+  const c = conf(); fs.writeFileSync(path.join(HOME, 'settings.json'), JSON.stringify({ ...c, deepseek: { key: 'sk-x' } })); m = (await get('/api/settings')).models[0]; assert.equal(m.ready, true); fs.writeFileSync(path.join(HOME, 'settings.json'), JSON.stringify(c)); cli();
+});
 await step('单独配了润色的 AI：对话里一打开，就由它来改；也能临时换回对话那个', async () => {
   await post('/api/settings', { use: 'custom' }); const f = path.join(tmp, '小李.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--by', 'DeepSeek V4'), j = o.match(/任务号 (\S+)/)[1]; assert.match(o, /不用你改/); const s = await settled(j); assert.match(s.paras[3].s[0].n, /^目前/); assert.match(s.by, /m-2/);
   const o2 = cli('open', f, '--with', 'same'); assert.match(o2, /你来改/); assert.ok(!(await get('/api/' + o2.match(/任务号 (\S+)/)[1])).run); await post('/api/settings', { use: 'same' });
@@ -116,9 +122,19 @@ cli('stop'); api.close(); api.closeAllConnections?.(); native.close(); native.cl
 await step('登记到 Codex 和 Claude Code，允许自动调用；数据可以换地方放', () => {
   const app = path.join(tmp, 'app'), h = path.join(tmp, 'user'), e = { ...env, HOME: h, USERPROFILE: h }; delete e.TRUEINK_HOME; fs.cpSync(APP, app, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) }); fs.mkdirSync(h);
   const run = (f, ...x) => { const r = spawnSync(process.execPath, [path.join(app, f), ...x], { env: e, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
-  const d = path.join(tmp, '我的数据'); run('install.mjs', '--data', d); assert.match(fs.readFileSync(path.join(h, '.agents/skills/trueink/agents/openai.yaml'), 'utf8'), /allow_implicit_invocation: true/); assert.match(fs.readFileSync(path.join(h, '.claude/skills/trueink/SKILL.md'), 'utf8'), /程序文件夹/);
+  const d = path.join(tmp, '我的数据'); run('install.mjs', '--data', d); assert.match(fs.readFileSync(path.join(h, '.agents/skills/trueink-polish-paper/agents/openai.yaml'), 'utf8'), /allow_implicit_invocation: true/); assert.match(fs.readFileSync(path.join(h, '.claude/skills/trueink/SKILL.md'), 'utf8'), /程序文件夹/);
   run('trueink.mjs'); assert.ok(fs.existsSync(path.join(d, 'server.log'))); fs.mkdirSync(path.join(d, 'p-1')); fs.writeFileSync(path.join(d, 'p-1', 'state.json'), '{}');
-  const d2 = path.join(tmp, '新的地方'), o = run('install.mjs', '--data', d2); assert.ok(fs.existsSync(path.join(d2, 'p-1', 'state.json')), '旧论文要跟着过去'); assert.ok(fs.existsSync(path.join(d, 'p-1', 'state.json')), '旧的不删'); assert.match(o, /我的数据/); assert.equal(run('trueink.mjs', 'where').trim(), d2); run('trueink.mjs', 'stop'); run('install.mjs', 'remove'); assert.ok(!fs.existsSync(path.join(h, '.agents/skills/trueink')));
+  const d2 = path.join(tmp, '新的地方'), o = run('install.mjs', '--data', d2); assert.ok(fs.existsSync(path.join(d2, 'p-1', 'state.json')), '旧论文要跟着过去'); assert.ok(fs.existsSync(path.join(d, 'p-1', 'state.json')), '旧的不删'); assert.match(o, /我的数据/); assert.equal(run('trueink.mjs', 'where').trim(), d2); run('trueink.mjs', 'stop'); run('install.mjs', 'remove'); assert.ok(!fs.existsSync(path.join(h, '.agents/skills/trueink-polish-paper')));
+});
+await step('三个工具都登记上：DeepSeek Harness 和 Codex 共用一份；各自换过文件夹的也找得到；别人的同名技能不动', () => {
+  const app = path.join(tmp, 'app3'), h = path.join(tmp, 'user3'), at = (...x) => path.join(h, ...x, 'skills', /^(\.claude|cc)$/.test(x[0]) ? 'trueink' : 'trueink-polish-paper', 'SKILL.md'); fs.cpSync(APP, app, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) }); fs.mkdirSync(h);
+  const run = (more, ...x) => { const e = { ...env, HOME: h, USERPROFILE: h, ...more }; delete e.TRUEINK_HOME; const r = spawnSync(process.execPath, [path.join(app, 'install.mjs'), ...x], { env: e, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  const o = run({}); for (const w of ['Claude Code', 'Codex', 'DeepSeek Harness']) assert.ok(o.includes(w), w); assert.ok(fs.existsSync(at('.agents'))); assert.ok(fs.existsSync(at('.claude'))); assert.ok(!fs.existsSync(at('.dsh')), '同一份就够，不重复装');
+  const head = fs.readFileSync(at('.agents'), 'utf8').match(/^---\n([^]*?)\n---/)[1]; assert.ok(head.match(/^description: (.*)$/m)[1].length <= 500, 'DeepSeek Harness 只读说明的前 500 字'); assert.match(head, /^name: trueink-polish-paper$/m, '新版 Codex 只给 AI 看名字，名字里要写清是干什么的'); assert.match(fs.readFileSync(at('.claude'), 'utf8'), /^name: trueink$/m); assert.match(fs.readFileSync(path.join(path.dirname(at('.agents')), 'agents/openai.yaml'), 'utf8'), /\$trueink-polish-paper/);
+  const old = path.join(h, '.agents/skills/trueink'); fs.mkdirSync(old); fs.writeFileSync(path.join(old, 'app-dir.txt'), app); run({}); assert.ok(!fs.existsSync(old), '以前用旧名字装的收掉');
+  run({}, 'remove'); assert.ok(!fs.existsSync(at('.agents')) && !fs.existsSync(at('.claude')));
+  const far = { CLAUDE_CONFIG_DIR: path.join(h, 'cc'), DSH_AGENTS_HOME: path.join(h, 'ag'), DSH_HOME: path.join(h, 'ds') }; run(far); assert.ok(fs.existsSync(at('cc'))); assert.ok(fs.existsSync(at('ds'))); assert.ok(fs.existsSync(at('.agents'))); run(far, 'remove'); assert.ok(!fs.existsSync(at('cc')) && !fs.existsSync(at('ds')));
+  fs.mkdirSync(path.dirname(at('.claude')), { recursive: true }); fs.writeFileSync(at('.claude'), '别人的'); assert.match(run({}), /没有动/); assert.equal(fs.readFileSync(at('.claude'), 'utf8'), '别人的');
 });
 await step('第一次用先选数据放哪：没选就不开始，也不往电脑里写东西', async () => {
   const app = path.join(tmp, 'app2'), h = path.join(tmp, 'user2'), port = PORT + 600, pick = path.join(tmp, 'pick.cjs'), e = { ...env, HOME: h, USERPROFILE: h, TRUEINK_PORT: String(port), TRUEINK_PICK: pick }; delete e.TRUEINK_HOME; fs.cpSync(APP, app, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) }); fs.mkdirSync(h);

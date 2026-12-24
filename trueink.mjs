@@ -187,6 +187,7 @@ const ping = async () => { try { return await (await fetch(URL0 + '/__trueink', 
 const stop = async () => { try { await fetch(URL0 + '/__trueink/stop', { method: 'POST' }); } catch { /* 本来就没开 */ } };
 async function ensure() {
   const p = await ping(); if (p?.code === CODE) return; if (p?.code) { await stop(); await new Promise(r => setTimeout(r, 300)); }
+  if (!chosen()) { const t = path.join(HERE, '.try'); fs.writeFileSync(t, ''); fs.rmSync(t); } // 沙箱里也能写临时文件夹，先试一下程序文件夹，免得开起来却存不了
   const dir = chosen() ? HOME : os.tmpdir(), out = path.join(dir, chosen() ? 'server.log' : 'trueink-server.log'); fs.mkdirSync(dir, { recursive: true }); const log = fs.openSync(out, 'a'); // 还没选放哪，就先不往用户文件夹里写
   spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
   for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 150)); if ((await ping())?.code === CODE) return; }
@@ -199,7 +200,7 @@ function browse(url) {
   spawn(c, a, { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
 
-const talk = () => process.env.CLAUDECODE ? 'claude' : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD_ID|CI)/.test(k)) ? 'codex' : ''; // 从谁的对话里打开的
+const talk = () => process.env.DSH_SHELL ? 'dsh' : process.env.CLAUDECODE ? 'claude' : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD_ID|CI)/.test(k)) ? 'codex' : ''; // 从谁的对话里打开的
 const ASK = `先问用户一句：论文、修改记录和密钥放在电脑的哪个文件夹？没想法就用 ${DEFAULT}。\n他说了以后运行 node "${path.join(HERE, 'install.mjs')}" --data "<文件夹>"（用默认的就写 --data default），再接着来。只问这一次。`;
 async function main([cmd, ...args]) {
   if (cmd !== 'run' && cmd !== 'where' && chosen()) models.met(talk());
@@ -227,4 +228,4 @@ async function main([cmd, ...args]) {
   if (cmd === 'show') { const job = args[0] || fs.readdirSync(HOME).filter(d => fs.existsSync(path.join(HOME, d, 'state.json'))).sort().pop(); dirOf(job); await ensure(); browse(`${URL0}/${job}`); return console.log(`${URL0}/${job}`); }
   die('用法：（不写就打开首页）| open <论文> [--req 要求]… [--with 模型] | apply <任务号> <改动.json> | status <任务号> | show [任务号] | log <任务号> | where | stop');
 }
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main(process.argv.slice(2)).catch(e => die(e.message));
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main(process.argv.slice(2)).catch(e => die(['EACCES', 'EPERM', 'EROFS'].includes(e.code) ? `写不进 ${e.path || HOME}。你要是在沙箱里，沙箱里开不起来，申请到沙箱外把同一条命令再跑一次\n${e.message}` : e.message));

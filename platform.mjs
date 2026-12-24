@@ -44,8 +44,8 @@ export function findCli(id) {
   }
   cache.set(id, { cmd, at, when: Date.now() }); return cmd;
 }
-// 从 Claude Code 或 Codex 的对话里开起来的服务会带上这些，子进程见了会以为自己还在那个对话里
-const SESSION = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|MESSAGING_SOCKET|MESSAGING_TOKEN|EXECPATH)|CODEX_(SANDBOX|THREAD_ID|TURN_ID|SESSION|INTERNAL|CI$|MANAGED_BY).*)$/;
+// 从 Claude Code、Codex 或 DeepSeek Harness 的对话里开起来的服务会带上这些，子进程见了会以为自己还在那个对话里
+const SESSION = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|MESSAGING_SOCKET|MESSAGING_TOKEN|EXECPATH)|CODEX_(SANDBOX|THREAD_ID|TURN_ID|SESSION|INTERNAL|CI$|MANAGED_BY).*|DSH_(SHELL|SESSION_ID|PROFILE|PROFILE_DIR|INSTALL_DIR|NODE_EXECUTABLE))$/;
 export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !SESSION.test(k)));
 export function killTree(child) { // Windows 上只关外层会留下里面的
   if (!child || child.exitCode !== null) return;

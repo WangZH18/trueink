@@ -15,6 +15,7 @@ export const MODELS = [
   { id: 'custom', name: '其他模型', base: '', model: '', custom: true, moves: true }, // 任何兼容 OpenAI 的接口：Kimi、通义、智谱、本机的 Ollama
 ];
 const CLIS = MODELS.filter(m => m.cli).map(m => m.id);
+const DSH = 'dsh'; // DeepSeek Harness 命令行不认它页面里存的密钥，所以首页上的“和对话用的一样”直接走 DeepSeek 接口
 const headers = (m, key) => !key ? {} : m.native ? { 'x-api-key': key, 'anthropic-version': '2026-10-21' } : { authorization: 'Bearer ' + key };
 export function openModels(home) {
   const file = path.join(home, 'settings.json');
@@ -22,13 +23,13 @@ export function openModels(home) {
   const write = s => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(s, null, 2), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); };
   const envKey = m => m.native && process.env.ANTHROPIC_BASE_URL && !/^https:\/\/api\.anthropic\.com/.test(process.env.ANTHROPIC_BASE_URL) ? '' : (m.env && process.env[m.env]) || ''; // 对话用的接口换成了别家，那个密钥就不是 Claude 的
   // same：和对话用的一样。对话是谁开的，命令行每次都记一下
-  const harness = () => { const h = read().harness; return CLIS.includes(h) && findCli(h) ? h : CLIS.find(id => findCli(id)) || null; }, real = id => id === 'same' ? harness() || 'same' : id;
-  const met = id => { if (CLIS.includes(id) && read().harness !== id) write({ ...read(), harness: id }); };
+  const harness = () => { const h = read().harness; return h === DSH || CLIS.includes(h) && findCli(h) ? h : CLIS.find(id => findCli(id)) || null; }, real = id => { if (id !== 'same') return id; const h = harness(); return h === DSH ? 'deepseek' : h || 'same'; };
+  const met = id => { if ((id === DSH || CLIS.includes(id)) && read().harness !== id) write({ ...read(), harness: id }); };
   const def = id => { const m = MODELS.find(x => x.id === id); if (!m) throw new Error('没有这个模型：' + id); return m; };
   const conf = id => { const m = def(id), s = read()[id] || {}; return { ...m, base: (m.moves && s.base) || m.base, model: s.model || m.model, key: s.key || envKey(m) }; };
   const ready = id => { id = real(id); if (id === 'same') return false; const c = conf(id); return c.cli ? !!findCli(id) : c.custom ? !!(c.base && c.model) : !!c.key; };
-  const why = id => { id = real(id); if (id === 'same') return '没找到你对话用的 Claude Code 或 Codex，换一个'; const c = conf(id); return c.cli ? `这台电脑上没找到 ${c.cli}，先装好并登录` : `先在首页填好${c.name}的密钥`; };
-  const same = () => { const h = harness(); return { id: 'same', name: `和对话用的一样${h ? `（${def(h).cli}）` : ''}`, cli: true, ready: !!h, why: why('same'), need: h ? '' : '没找到' }; };
+  const why = id => { id = real(id); if (id === 'same') return '没找到你对话用的 Claude Code、Codex 或 DeepSeek Harness，换一个'; const c = conf(id); return c.cli ? `这台电脑上没找到 ${c.cli}，先装好并登录` : `先在首页填好${c.name}的密钥`; };
+  const same = () => { const h = harness(); const d = h === DSH, ok = ready('same'); return { id: 'same', name: `和对话用的一样${h ? `（${d ? 'DeepSeek Harness' : def(h).cli}）` : ''}`, cli: true, ready: ok, why: d ? 'DeepSeek Harness 里存的密钥，这里读不到，要在这里填一次 DeepSeek 的密钥' : why('same'), need: ok ? '' : d ? '要填密钥' : '没找到', ...(d ? { via: 'deepseek' } : {}) }; };
   const list = () => [same(), ...MODELS.map(m => { const c = conf(m.id); return { id: m.id, name: m.name, cli: !!m.cli, custom: !!m.custom, moves: !!m.moves, ready: ready(m.id), why: why(m.id), need: ready(m.id) ? '' : m.cli ? '没找到' : m.custom ? '要设置' : '要填密钥', hasKey: !!c.key, ...(m.cli ? {} : { model: c.model, ...(m.moves ? { base: c.base } : {}) }) }; })]; // 密钥不发给页面
   const using = () => { const u = read().use; return MODELS.some(m => m.id === u) ? u : 'same'; };
   const label = id => { const c = conf(real(id)); return c.cli || c.model; }; // 还没回答过，先写这个；回答里会带上真正的型号
