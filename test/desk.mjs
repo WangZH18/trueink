@@ -11,6 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), APP = path.join(HERE,
 const url = `http://127.0.0.1:${PORT}`, seen = path.join(tmp, 'seen.txt'), mode = path.join(tmp, 'mode.txt'), setMode = m => fs.writeFileSync(mode, m); setMode('ok');
 // 假模型：看懂提示词里的编号，把“现在”改成“目前”；第 19 段提问
 const brain = `const reply = p => {
+  if (!p.includes('<句子>') && !p.includes('只提取') && !p.includes('只改这一句')) return '{"ok":true}';
   if (p.includes('只提取')) return JSON.stringify(p.includes('禁止使用 AI') ? { polish: 'no', quote: '禁止使用 AI 润色', rules: [] } : { polish: 'unknown', rules: [{ text: '不用第一人称', kind: 'person' }] });
   if (p.includes('只改这一句')) return '好的：{"to":"改短了。"}';
   const list = [...p.split('<句子>')[1].matchAll(/^(\\d+-\\d+)\\t([^\\t\\n]*)/gm)];
@@ -34,6 +35,7 @@ const calls = []; const { reply } = new Function(brain + 'return { reply }')();
 const api = http.createServer(async (q, r) => {
   let b = ''; for await (const c of q) b += c; const key = q.headers.authorization, d = b ? JSON.parse(b) : null; calls.push({ url: q.url, key, d });
   if (key !== 'Bearer sk-good') { r.writeHead(401); return r.end('{"error":{"message":"bad key"}}'); }
+  if (!q.url.startsWith('/v1/')) { r.writeHead(404); return r.end('not found'); }
   if (q.url === '/v1/models') return r.end(JSON.stringify({ data: [{ id: 'm-1' }, { id: 'm-2' }] }));
   if (fs.readFileSync(mode, 'utf8') === 'broke') { r.writeHead(402); return r.end('{}'); }
   const t = reply(d.messages.at(-1).content); r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': keep-alive\n\n');
@@ -64,6 +66,16 @@ await step('填密钥：错的当场告诉你，对的存在本机，不再发�
   const r = await post('/api/settings', { id: 'custom', base, key: 'sk-good' }); assert.deepEqual(r.names, ['m-1', 'm-2']);
   await post('/api/settings', { id: 'custom', base, model: 'm-2' }); const t = JSON.stringify(await get('/api/settings')); assert.ok(!t.includes('sk-good')); assert.match(t, /m-2/);
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(HOME, 'settings.json')).mode & 0o77, 0);
+});
+await step('存之前真的让模型回答一次：回答不了就不存，说清为什么', async () => {
+  const n = calls.length, r = await post('/api/settings', { id: 'custom', base, model: 'm-2' }); assert.equal(r.model, 'm-2'); assert.ok(calls.slice(n).some(c => c.url === '/v1/chat/completions' && c.d.model === 'm-2'));
+  setMode('broke'); assert.match((await post('/api/settings', { id: 'custom', base, model: 'm-1' })).error, /余额/); setMode('ok'); assert.equal((await get('/api/settings')).models.find(m => m.id === 'custom').model, 'm-2');
+  assert.match((await post('/api/settings', { id: 'custom', base: base.replace('/v1', '/oops'), key: 'sk-good', model: 'm-2' })).error, /地址/);
+});
+await step('DeepSeek、GPT 也看得到接口地址，能换成自己的；换了地址就要重新填密钥', async () => {
+  const f = path.join(HOME, 'settings.json'), was = fs.readFileSync(f), l = (await get('/api/settings')).models; assert.equal(l.find(m => m.id === 'deepseek').base, 'https://api.deepseek.com'); assert.equal(l.find(m => m.id === 'openai').base, 'https://api.openai.com/v1');
+  const r = await post('/api/settings', { id: 'deepseek', base, key: 'sk-good', model: 'm-1' }); assert.equal(r.model, 'm-1', r.error); assert.ok(!('response_format' in calls.at(-1).d), '不是官方地址，不带它不一定认的参数');
+  const j = await make({ model: 'deepseek' }); assert.match((await settled(j)).paras[3].s[0].n, /^目前/); assert.match((await post('/api/settings', { id: 'deepseek', base: base.replace('127.0.0.1', 'localhost') })).error, /密钥/); fs.writeFileSync(f, was);
 });
 await step('换了地址要重新填密钥，不会把旧密钥发给新地址', async () => { const n = calls.length; assert.ok((await post('/api/settings', { id: 'custom', base: base.replace('127.0.0.1', 'localhost'), model: 'x' })).error); assert.ok(calls.slice(n).every(c => !c.key)); });
 await step('DeepSeek 这类接口：边收边拼，用你选的型号', async () => { const j = await make({ model: 'custom' }); assert.match((await settled(j)).paras[3].s[0].n, /^目前/); assert.equal(calls.at(-1).d.model, 'm-2'); });
@@ -113,8 +125,12 @@ await step('Claude 也能只填密钥：走它自己的接口，密钥只在本�
   assert.ok(!JSON.stringify(await get('/api/settings')).includes('sk-ant-good')); setMode('refuse'); assert.match((await settled(await make({ model: 'anthropic' }))).run.error, /不肯/); setMode('ok');
 });
 await step('对话用的接口换成了别家，不会把那家的密钥发给 Anthropic', async () => { const { openModels } = await import('../models.mjs'); process.env.ANTHROPIC_API_KEY = 'sk-other'; process.env.ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic'; const h = path.join(tmp, 'h2'); assert.equal(openModels(h).ready('anthropic'), false); delete process.env.ANTHROPIC_BASE_URL; assert.equal(openModels(h).ready('anthropic'), true); delete process.env.ANTHROPIC_API_KEY; });
-await step('降 AI 率：记在这一篇上，给 AI 看的句子也标好', async () => {
-  const text = '本文旨在分析助餐路线。我们访谈了 12 位老人。'; const j = (await post('/api/projects', { text, ai: true, model: 'claude' })).job, s = await settled(j); assert.equal(s.ai, true);
+await step('页面上不提降 AI 率；要求里写了去 AI 腔，才按那套改', async () => {
+  assert.ok(!/降 ?AI/.test(await (await fetch(url)).text())); for (const f of ['app.js', 'home.html']) assert.ok(!/降 ?AI ?率'|>降 ?AI/.test(fs.readFileSync(path.join(APP, 'web', f), 'utf8')), f);
+  const ai = async req => (await get('/api/' + (await post('/api/projects', { text: '本文旨在分析助餐路线。', req, model: 'claude', some: true })).job)).ai; assert.equal(await ai('去掉 AI 腔'), true); assert.equal(await ai('AIGC 检测率不超过 20%'), true); assert.equal(await ai('不得用 AI 生成数据'), false); assert.equal(await ai(''), false);
+});
+await step('命令行 --ai：记在这一篇上，给 AI 看的句子也标好', async () => {
+  const text = '本文旨在分析助餐路线。我们访谈了 12 位老人。'; const j = (await post('/api/projects', { text, req: '去掉 AI 腔', model: 'claude' })).job, s = await settled(j); assert.equal(s.ai, true);
   const f = path.join(tmp, 'x.txt'); fs.writeFileSync(f, text); const o = cli('open', f, '--ai'), k = o.match(/任务号 (\S+)/)[1], l = fs.readFileSync(path.join(HOME, k, 'sentences.txt'), 'utf8'); assert.match(l, /0-0\t.*【.*旨在.*】/); assert.ok(!/0-1\t.*【/.test(l)); assert.equal((await get('/api/' + k)).ai, true);
   const e = path.join(tmp, 'e.json'); fs.writeFileSync(e, JSON.stringify({ edits: [{ id: '0-0', to: '本文旨在比较助餐路线。' }, { id: '0-1', to: '此外，我们访谈了 12 位老人。' }] })); assert.match(cli('apply', k, e), /等用户定 0 处[^]*0-1：套话是 AI 加的：“此外”[^]*还有 1 句带着 AI 常用词[^]*0-0：旨在/); fs.writeFileSync(e, JSON.stringify({ edits: [{ id: '0-0', to: '本文分析助餐路线。' }] })); assert.ok(!/AI 常用词/.test(cli('apply', k, e)));
 });

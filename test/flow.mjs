@@ -5,7 +5,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { openDocx } from '../docx.mjs';
+import { openDocx, readZip, unpack } from '../docx.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trueink-')), PORT = 4300 + process.pid % 500;
 const env = { ...process.env, TRUEINK_HOME: path.join(tmp, 'home'), TRUEINK_PORT: String(PORT), TRUEINK_NO_BROWSER: '1' };
 const cli = (...a) => execFileSync(process.execPath, [path.join(HERE, '..', 'trueink.mjs'), ...a], { env, encoding: 'utf8' });
@@ -33,5 +33,7 @@ await step('存成新的 Word，原文件不动，再存一次也不覆盖', asy
   assert.ok(before.equals(fs.readFileSync(paper))); assert.match((await (await post(`/api/${job}/export`)).json()).file, /_润色2\.docx$/);
   if (process.env.KEEP_OUT) fs.copyFileSync(r.file, process.env.KEEP_OUT);
 });
-await step('修改记录：AI 改的、你选的都在，一条不少', () => { const f = cli('log', job).match(/存到 (.*)/)[1], t = fs.readFileSync(f, 'utf8'); assert.match(t, /"AI 改的","现在老年人/); assert.match(t, /由食堂提供。/); assert.equal(t.trim().split('\r\n').length, 3); });
+await step('修改记录：AI 改的、你选的都在，一条不少', () => { const f = cli('log', job).match(/存到 (.*)/)[1], x = readZip(fs.readFileSync(f)), t = unpack(x.find(e => e.name === 'xl/worksheets/sheet1.xml')).toString('utf8'), row = [...t.matchAll(/<row [\s\S]*?<\/row>/g)].map(r => [...r[0].matchAll(/<t [^>]*>([^<]*)<\/t>/g)].map(c => c[1]));
+  assert.match(f, /_修改记录\.xlsx$/); assert.equal(row.length, 3); assert.equal(row[1][1], 'AI 改的'); assert.match(row[1][2], /^现在老年人/); assert.match(t, /由食堂提供。/);
+  for (const r of row.slice(1)) assert.match(r[0], /^\d{4}-\d\d-\d\d \d\d:\d\d$/); assert.ok(+t.match(/<col min="1"[^>]*width="([\d.]+)"/)[1] >= 18, '时间那一列要放得下，不然 Excel 里全是 #'); });
 cli('stop'); fs.rmSync(tmp, { recursive: true, force: true }); console.log('流程通过。');

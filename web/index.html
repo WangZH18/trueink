@@ -7,33 +7,34 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#171614);--ink:light-dark(#1d1c1a,#e9e6e0);--soft:light-dark(#6b6862,#a5a099);--line:light-dark(#e3e0da,#38352f);--fill:light-dark(#f6f5f2,#211f1c);--red:light-dark(#b8321f,#f0806a);--wash:light-dark(#fbeeea,#38211b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html{font-size:clamp(16px,12.5px + .28vw,24px)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.7 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
 [hidden]{display:none!important}
-button{font:inherit;min-height:44px;padding:6px 18px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;cursor:pointer}
+button{font:inherit;min-height:2.75rem;padding:.375rem 1.125rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg);color:inherit;cursor:pointer}
 button:hover{border-color:var(--soft)}
 button.main{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:500}
-button.plain{border:0;background:none;padding:6px 8px;color:var(--soft)}
+button.plain{border:0;background:none;padding:.375rem .5rem;color:var(--soft)}
 button:disabled{opacity:.45;cursor:default}
-select{font:inherit;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
-textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+select{font:inherit;min-height:2.75rem;padding:.375rem .625rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg);color:inherit}
+textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:.5rem;padding:.625rem .75rem}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style></head><body>
 <style>
-#start{max-width:960px;margin:auto;padding:clamp(28px,7vh,72px) 20px 60px}
-h1{font:600 20px/1.5 Georgia,"Times New Roman",serif;margin:0 0 20px}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
+#start{max-width:60rem;margin:auto;padding:clamp(1.75rem,7vh,4.5rem) 1.25rem 3.75rem}
+h1{font:600 1.25rem/1.5 Georgia,"Times New Roman",serif;margin:0 0 1.25rem}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21.25rem),1fr));gap:1.5rem}
 .lab{display:flex;justify-content:space-between;align-items:center;font-weight:500}
-.lab span{font-weight:400;color:var(--soft);font-size:15px;cursor:pointer;padding:9px 0 9px 12px}
+.lab span{font-weight:400;color:var(--soft);font-size:.9375rem;cursor:pointer;padding:.5625rem 0 .5625rem .75rem}
 .lab span:hover{color:var(--ink)}
 .file{position:absolute;opacity:0;width:1px;height:1px}
 .file:focus-visible+span{outline:2px solid var(--red)}
-#start textarea{height:min(38vh,320px);resize:vertical;font-size:15px}
-.go{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-top:20px}
-.seg{display:flex;gap:20px;flex-wrap:wrap}.seg label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
-.seg input{accent-color:var(--ink);width:18px;height:18px;margin:0}
-#tip{color:var(--soft);font-size:15px;margin:14px 0 0}
+#start textarea{height:min(38vh,20rem);resize:vertical;font-size:.9375rem}
+.go{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between;margin-top:1.25rem}
+.seg{display:flex;gap:1.25rem;flex-wrap:wrap}.seg label{display:flex;gap:.5rem;align-items:center;min-height:2.75rem;cursor:pointer}
+.seg input{accent-color:var(--ink);width:1.125rem;height:1.125rem;margin:0}
+#tip{color:var(--soft);font-size:.9375rem;margin:.875rem 0 0}
 #tip.bad{color:var(--red)}
 </style>
 <section id="start">
@@ -46,59 +47,60 @@ h1{font:600 20px/1.5 Georgia,"Times New Roman",serif;margin:0 0 20px}
 <p id="tip" role="status"></p>
 </section>
 <style>
-#work{max-width:760px;margin:auto;padding:8px 20px 130px}
-.top{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 12px;font-size:15px;color:var(--soft);border-bottom:1px solid var(--line);padding:8px 0;margin-bottom:30px}
-#by{flex:none;max-width:50%;line-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto}.top button{flex:none}#rules{padding-left:0}#peek[aria-pressed=true]{color:var(--ink)}
-@media (max-width:560px){#by{order:1;max-width:100%;margin:0;line-height:28px;flex:1 1 100%}#by:empty{display:none}#rules{margin-right:auto}#each{order:2}}
-#doc .s,#doc .card{scroll-margin:var(--top,60px) 0 90px}.top{box-shadow:-16px 0 0 var(--bg)}@media (max-width:560px){#rules i{display:none}#rules,#peek,#back{font-size:14px;padding-left:0;padding-right:4px}}
-#rules i{font-style:normal}#each .ok ul{display:flex;flex-wrap:wrap;gap:0 28px}#each .ok li div span{flex:none;min-width:0}
+#work{max-width:52.5rem;margin:auto;padding:.5rem 1.25rem 8.125rem}
+.top{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 .75rem;font-size:.9375rem;color:var(--soft);border-bottom:1px solid var(--line);padding:.5rem 0;margin-bottom:1.875rem}
+#by{flex:none;max-width:50%;line-height:2.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto}.top button{flex:none}#rules{padding-left:0}#peek[aria-pressed=true]{color:var(--ink)}
+@media (max-width:560px){#by{order:1;max-width:100%;margin:0;line-height:1.75rem;flex:1 1 100%}#by:empty{display:none}#rules{margin-right:auto}#each{order:2}}
+#doc .s,#doc .card{scroll-margin:var(--top,3.75rem) 0 5.625rem}.top{box-shadow:-1rem 0 0 var(--bg)}@media (max-width:560px){#rules i{display:none}#rules,#peek,#back{font-size:.875rem;padding-left:0;padding-right:.25rem}}
+#rules i{font-style:normal}#each .ok ul{display:flex;flex-wrap:wrap;gap:0 1.75rem}#each .ok li div span{flex:none;min-width:0}
 #rules .no{color:var(--red);font-weight:500}#rules .look{color:var(--ink);font-weight:500}
-#each{flex:1 1 100%;max-height:42vh;overflow:auto;color:var(--ink);padding-bottom:8px}#each section{display:grid;grid-template-columns:4.5em 1fr;border-top:1px solid var(--line);padding:4px 0}
-#each h2{font-size:15px;font-weight:700;line-height:36px;margin:0}#each .no h2{color:var(--red)}#each .ok h2{font-weight:400;color:var(--soft)}#each ul{margin:0;padding:0;list-style:none}
-#each li div{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;min-height:36px}#each b{font-weight:500}#each .ok b{font-weight:400}#each li div span{color:var(--soft);flex:1 1 0;min-width:min(100%,12em)}#each button{min-height:32px;padding:2px 12px;font-size:14px}#each button.plain{padding:2px 12px 2px 0}
-#each .go{display:flex;gap:12px;align-items:center;width:100%;min-height:36px;margin:2px 0;border:0;border-left:3px solid var(--line);border-radius:0;background:none;text-align:left;font-size:15px}#each .no .go{border-color:var(--red)}#each .go span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#each .go u{flex:none;color:var(--soft);font-size:14px;text-underline-offset:4px}#each .go:hover,#each .go.now{background:var(--fill)}
-#doc .miss{text-indent:0;background:none;margin:0 0 8px;font-size:15px;color:var(--red)}#doc .miss b{display:inline}
-#note{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:-14px 0 24px;padding:8px 8px 8px 16px;border-radius:10px;background:var(--fill);font-size:15px}#note button{flex:none}
+#each{flex:1 1 100%;max-height:42vh;overflow:auto;color:var(--ink);padding-bottom:.5rem}#each section{display:grid;grid-template-columns:4.5em 1fr;border-top:1px solid var(--line);padding:.25rem 0}
+#each h2{font-size:.9375rem;font-weight:700;line-height:2.25rem;margin:0}#each .no h2{color:var(--red)}#each .ok h2{font-weight:400;color:var(--soft)}#each ul{margin:0;padding:0;list-style:none}
+#each li div{display:flex;flex-wrap:wrap;align-items:center;gap:0 .875rem;min-height:2.25rem}#each b{font-weight:500}#each .ok b{font-weight:400}#each li div span{color:var(--soft);flex:1 1 0;min-width:min(100%,12em)}#each button{min-height:2rem;padding:2px .75rem;font-size:.875rem}#each button.plain{padding:2px .75rem 2px 0}
+#each .go{display:flex;gap:.75rem;align-items:center;width:100%;min-height:2.25rem;margin:2px 0;border:0;border-left:3px solid var(--line);border-radius:0;background:none;text-align:left;font-size:.9375rem}#each .no .go{border-color:var(--red)}#each .go span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#each .go u{flex:none;color:var(--soft);font-size:.875rem;text-underline-offset:.25rem}#each .go:hover,#each .go.now{background:var(--fill)}
+#doc .miss{text-indent:0;background:none;margin:0 0 .5rem;font-size:.9375rem;color:var(--red)}#doc .miss b{display:inline}
+#note{display:flex;gap:.75rem;align-items:center;justify-content:space-between;margin:-.875rem 0 1.5rem;padding:.5rem .5rem .5rem 1rem;border-radius:.625rem;background:var(--fill);font-size:.9375rem}#note button{flex:none}
 #side{position:fixed;inset:0 0 0 auto;width:var(--w);z-index:2;display:flex;flex-direction:column;background:var(--fill);border-left:1px solid var(--line)}
-#side header{display:flex;align-items:center;gap:4px;padding:8px 12px 8px 20px;font-size:15px}#side b{font-weight:500;margin-right:auto}
-#roll{flex:1;overflow:auto;padding:0 20px 20px}
-#sheet{max-width:640px;margin:auto;padding:clamp(24px,8%,56px);background:var(--bg);border:1px solid var(--line);font:15px/1.9 "SimSun","Songti SC","Noto Serif SC",serif}
-body.side{--w:clamp(380px,42vw,720px);padding-right:var(--w)}body.side #bar{right:var(--w)}
+#side header{display:flex;align-items:center;gap:.25rem;padding:.5rem .75rem .5rem 1.25rem;font-size:.9375rem}#side b{font-weight:500;margin-right:auto}
+#roll{flex:1;overflow:auto;padding:0 1.25rem 1.25rem}
+#sheet{max-width:42.5rem;margin:auto;padding:clamp(1.5rem,8%,3.5rem);background:var(--bg);border:1px solid var(--line);font:1.0625rem/1.9 "SimSun","Songti SC","Noto Serif SC",serif}
+body.side{--w:clamp(23.75rem,42vw,45rem);padding-right:var(--w)}body.side #bar{right:var(--w)}
 @media (max-width:999px){body.side{--w:100%;padding-right:0;overflow:hidden}}
-#sheet p{margin:0;text-indent:2em;overflow-wrap:anywhere}#sheet .title{font-weight:600;font-size:20px;line-height:1.5;text-align:center;text-indent:0;margin-bottom:18px}#sheet .head{font:600 17px/1.6 "Noto Sans SC","SimHei",sans-serif;text-indent:0;margin:20px 0 4px}#sheet .ref{text-indent:0;font-size:14px}#sheet .note,#sheet .blank{text-indent:0;text-align:center}#sheet img{max-width:100%;max-height:300px;vertical-align:middle;background:#fff}#sheet i{font-style:normal;border-radius:3px;cursor:pointer}#sheet i:hover{background:var(--fill)}#sheet .fresh{animation:in 1.4s}
-#doc{font:17px/2 "SimSun","Songti SC","Noto Serif SC",serif}
+#sheet p{margin:0;text-indent:2em;overflow-wrap:anywhere}#sheet .title{font-weight:600;font-size:1.25rem;line-height:1.5;text-align:center;text-indent:0;margin-bottom:1.125rem}#sheet .head{font:600 1.0625rem/1.6 "Noto Sans SC","SimHei",sans-serif;text-indent:0;margin:1.25rem 0 .25rem}#sheet .ref{text-indent:0;font-size:.875rem}#sheet .note,#sheet .blank{text-indent:0;text-align:center}#sheet img{max-width:100%;max-height:18.75rem;vertical-align:middle;background:#fff}#sheet i{font-style:normal;border-radius:3px;cursor:pointer}#sheet i:hover{background:var(--fill)}#sheet .fresh{animation:in 1.4s}
+#doc{font:1.1875rem/2 "SimSun","Songti SC","Noto Serif SC",serif}
 #doc p{margin:0;text-indent:2em;overflow-wrap:anywhere}
-#doc .title{font:600 23px/1.6 "Noto Serif SC","SimHei",serif;text-align:center;text-indent:0;margin-bottom:22px}
-#doc .head{font:600 19px/1.6 "Noto Sans SC","SimHei",sans-serif;text-indent:0;margin:26px 0 6px}
-#doc .ref{text-indent:0;font-size:15px;color:var(--soft)}
+#doc .title{font:600 1.5625rem/1.6 "Noto Serif SC","SimHei",serif;text-align:center;text-indent:0;margin-bottom:1.375rem}
+#doc .head{font:600 1.3125rem/1.6 "Noto Sans SC","SimHei",sans-serif;text-indent:0;margin:1.625rem 0 .375rem}
+#doc .ref{text-indent:0;font-size:.9375rem;color:var(--soft)}
 .s{border-radius:3px;transition:background .3s}
 .s.tap{cursor:pointer}.s.tap:hover{background:var(--fill)}
-#doc p.touched{box-shadow:-12px 0 0 var(--bg),-14px 0 0 var(--soft)}
+#doc p.touched{box-shadow:-.75rem 0 0 var(--bg),-.9375rem 0 0 var(--ink)}
 #doc p{background:var(--bg)}
-.s.ask{background:var(--wash);text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:6px}
-.s.rel{text-decoration:underline dotted var(--red) 2px;text-underline-offset:6px}
+.s.ask{background:var(--wash);text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:.375rem}
+.s.rel{text-decoration:underline dotted var(--red) 2px;text-underline-offset:.375rem}
 .s.mark{background:var(--fill);outline:1px solid var(--soft)}
 .s.now{background:var(--fill)}.s.ask.now{background:var(--wash)}
 .s.fresh{animation:in 1.4s}@keyframes in{0%{background:var(--wash)}}
 .s:empty{display:none}
-#doc .note{text-indent:0;text-align:center;font-size:15px;color:var(--soft)}
+#doc .note{text-indent:0;text-align:center;font-size:.9375rem;color:var(--soft)}
 #doc .blank{text-indent:0;text-align:center}
-#doc img{max-width:100%;max-height:340px;vertical-align:middle;background:#fff}
-.chip{font:italic 15px/1.5 "Cambria Math","Times New Roman",serif;padding:1px 6px;margin:0 2px;border-radius:4px;background:var(--fill);white-space:nowrap}
-.tbl{overflow-x:auto;margin:6px 0 18px}.tbl table{border-collapse:collapse;margin:auto;font-size:15px;line-height:1.6}.tbl td{border:1px solid var(--line);padding:4px 14px;text-align:center}
-del{color:var(--soft);text-decoration:line-through;text-decoration-thickness:1px}
-ins{text-decoration:none;color:var(--red)}
-.card{font:16px/1.7 "Noto Sans SC","PingFang SC",sans-serif;text-indent:0;margin:12px 0 20px;padding:16px 18px;border-radius:10px;background:var(--fill)}
-.card b{font-weight:500;display:block}.card small{font-size:14px;color:var(--soft);display:block}
-.card .opt{display:block;width:100%;text-align:left;margin-top:10px;padding:10px 14px;line-height:1.6;height:auto}
+#doc img{max-width:100%;max-height:21.25rem;vertical-align:middle;background:#fff}
+.chip{font:italic .9375rem/1.5 "Cambria Math","Times New Roman",serif;padding:1px .375rem;margin:0 2px;border-radius:.25rem;background:var(--fill);white-space:nowrap}
+.tbl{overflow-x:auto;margin:.375rem 0 1.125rem}.tbl table{border-collapse:collapse;margin:auto;font-size:.9375rem;line-height:1.6}.tbl td{border:1px solid var(--line);padding:.25rem .875rem;text-align:center}
+del{color:var(--soft);text-decoration:line-through 2px}
+ins{text-decoration:none;color:var(--red);font-weight:600;background:var(--wash);border-radius:3px;padding:2px 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.s.ch{background:var(--wash)}
+.card{font:1rem/1.7 "Noto Sans SC","PingFang SC",sans-serif;text-indent:0;margin:.75rem 0 1.25rem;padding:1rem 1.125rem;border-radius:.625rem;background:var(--fill)}
+.card b{font-weight:500;display:block}.card small{font-size:.875rem;color:var(--soft);display:block}
+.card .opt{display:block;width:100%;text-align:left;margin-top:.625rem;padding:.625rem .875rem;line-height:1.6;height:auto}
 .opt small{margin-top:2px}
-.card .other{display:block;width:100%;height:auto;text-align:left;margin-top:8px;padding:6px 0;border:0;background:none;line-height:1.6}
-.other u{text-underline-offset:4px}.other:hover u{color:var(--ink)}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.row input{flex:1 1 220px;width:auto}
+.card .other{display:block;width:100%;height:auto;text-align:left;margin-top:.5rem;padding:.375rem 0;border:0;background:none;line-height:1.6}
+.other u{text-underline-offset:.25rem}.other:hover u{color:var(--ink)}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.625rem}.row input{flex:1 1 13.75rem;width:auto}
 .warn{color:var(--red)}
 #bar{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line)}
-#bar div{max-width:760px;margin:auto;padding:10px 20px max(10px,env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
-#state{flex:1 1 180px;font-weight:500}
+#bar div{max-width:52.5rem;margin:auto;padding:.625rem 1.25rem max(.625rem,env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:.375rem .875rem;flex-wrap:wrap}
+#state{flex:1 1 11.25rem;font-weight:500}
 </style>
 <section id="work" hidden>
 <div class="top"><button class="plain" id="rules" aria-expanded="false" aria-controls="each"></button><span id="by"></span><button class="plain" id="peek" aria-pressed="false">预览</button><button class="plain" id="back">重新开始</button><div id="each" hidden></div></div>

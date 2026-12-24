@@ -24,10 +24,10 @@ step('格式：说清到 Word 里看哪几样', () => {
   const r = of({ kind: 'format', text: '宋体小四，1.5 倍行距' }); assert.equal(r.at, 'look'); assert.match(r.note, /Word/); for (const w of ['字体', '字号', '行距']) assert.ok(r.note.includes(w), w); assert.ok(!r.note.includes('页边距'));
   assert.match(of({ kind: 'format', text: '页边距上下 2.5 厘米' }).note, /页边距/); assert.equal(of({ kind: 'format', text: '宋体' }, paper, { auto: true }).at, 'ok');
 });
-step('AI 率：还有像 AI 写的句子就是没满足；改完了，有上限的提醒去学校的平台查', () => {
-  const r = of({ kind: 'aigc', text: 'AIGC 检测率不超过 20%' }); assert.equal(r.at, 'no'); assert.deepEqual(r.list, ['2-0']);
+step('AI 率：这里查不了，不管改没改都不说没满足，也不说已满足，只提醒去学校的平台查', () => {
+  const r = of({ kind: 'aigc', text: 'AIGC 检测率不超过 20%' }); assert.equal(r.at, 'look'); assert.match(r.note, /学校/); assert.deepEqual(r.list, ['2-0']);
   const p = structuredClone(paper); p[2].s[0].n = '错峰缩短了排队时间。'; const x = of({ kind: 'aigc', text: 'AIGC 检测率不超过 20%' }, p); assert.equal(x.at, 'look'); assert.match(x.note, /学校/); assert.deepEqual(x.done, ['2-0']); assert.deepEqual(x.list, []);
-  assert.equal(of({ kind: 'aigc', text: '降 AI 率' }, p).at, 'ok');
+  assert.equal(of({ kind: 'aigc', text: '降 AI 率' }, p).at, 'look');
 });
 step('查不了的：AI 写了要核对什么就用它的，没写也有一句', () => { assert.equal(of({ kind: 'other', text: '不少于 8000 字', look: '在 Word 里看字数' }).note, '在 Word 里看字数'); assert.ok(of({ kind: 'other', text: '不少于 8000 字' }).note); });
 step('用户说核对过了，就算满足，看得出是用户说的', () => { const r = of({ kind: 'format', text: '宋体' }, paper, { seen: ['宋体'] }); assert.equal(r.at, 'ok'); assert.equal(r.mine, true); });

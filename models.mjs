@@ -10,8 +10,8 @@ export const MODELS = [
   { id: 'claude', name: 'Claude', cli: 'Claude Code' },
   { id: 'codex', name: 'GPT（Codex）', cli: 'Codex' },
   { id: 'anthropic', name: 'Claude（密钥）', base: 'https://api.anthropic.com/v1', model: 'claude-opus-5-6', env: 'ANTHROPIC_API_KEY', native: true, moves: true }, // 和对话用的那个互不相干
-  { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-v4-pro', env: 'DEEPSEEK_API_KEY', json: true },
-  { id: 'openai', name: 'GPT（密钥）', base: 'https://api.openai.com/v1', model: 'gpt-6.2-sol', env: 'OPENAI_API_KEY', json: true },
+  { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-v4-pro', env: 'DEEPSEEK_API_KEY', json: true, moves: true },
+  { id: 'openai', name: 'GPT（密钥）', base: 'https://api.openai.com/v1', model: 'gpt-6.2-sol', env: 'OPENAI_API_KEY', json: true, moves: true },
   { id: 'custom', name: '其他模型', base: '', model: '', custom: true, moves: true }, // 任何兼容 OpenAI 的接口：Kimi、通义、智谱、本机的 Ollama
 ];
 const CLIS = MODELS.filter(m => m.cli).map(m => m.id);
@@ -26,7 +26,7 @@ export function openModels(home) {
   const harness = () => { const h = read().harness; return h === DSH || CLIS.includes(h) && findCli(h) ? h : CLIS.find(id => findCli(id)) || null; }, real = id => { if (id !== 'same') return id; const h = harness(); return h === DSH ? 'deepseek' : h || 'same'; };
   const met = id => { if ((id === DSH || CLIS.includes(id)) && read().harness !== id) write({ ...read(), harness: id }); };
   const def = id => { const m = MODELS.find(x => x.id === id); if (!m) throw new Error('没有这个模型：' + id); return m; };
-  const conf = id => { const m = def(id), s = read()[id] || {}; return { ...m, base: (m.moves && s.base) || m.base, model: s.model || m.model, key: s.key || envKey(m) }; };
+  const conf = id => { const m = def(id), s = read()[id] || {}; return { ...m, base: (m.moves && s.base) || m.base, model: s.model || m.model, key: s.key || envKey(m), json: m.json && (!s.base || s.base === m.base) }; }; // 换成别家的地址，就不带它不一定认的参数
   const ready = id => { id = real(id); if (id === 'same') return false; const c = conf(id); return c.cli ? !!findCli(id) : c.custom ? !!(c.base && c.model) : !!c.key; };
   const why = id => { id = real(id); if (id === 'same') return '没找到你对话用的 Claude Code、Codex 或 DeepSeek Harness，换一个'; const c = conf(id); return c.cli ? `这台电脑上没找到 ${c.cli}，先装好并登录` : `先在首页填好${c.name}的密钥`; };
   const same = () => { const h = harness(); const d = h === DSH, ok = ready('same'); return { id: 'same', name: `和对话用的一样${h ? `（${d ? 'DeepSeek Harness' : def(h).cli}）` : ''}`, cli: true, ready: ok, why: d ? 'DeepSeek Harness 里存的密钥，这里读不到，要在这里填一次 DeepSeek 的密钥' : why('same'), need: ok ? '' : d ? '要填密钥' : '没找到', ...(d ? { via: 'deepseek' } : {}) }; };
@@ -38,7 +38,7 @@ export function openModels(home) {
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))) throw new Error('地址要用 https:// 开头，不然密钥会被别人看到');
     return u.href.replace(/\/+$/, '').replace(/\/(chat\/completions|messages)$/, '');
   }
-  async function save(d) { // 填密钥、换型号；先连一次，对了才存
+  async function save(d) { // 填密钥、换型号；先让它真的回答一句，对了才存
     if (d.use) { if (d.use !== 'same') def(d.use); write({ ...read(), use: d.use }); if (!d.id) return { names: [] }; }
     const m = def(d.id); if (m.cli) return { names: [] };
     const s = read(), old = s[m.id] || {}, was = old.base || m.base, base = m.moves ? address(d.base || was) : m.base, moved = m.moves && !!was && was !== base;
@@ -51,7 +51,10 @@ export function openModels(home) {
       if (r.ok) names = ((await r.json()).data || []).map(x => String(x.id)).slice(0, 300); // 有的接口不给型号列表，不拦
     } catch (e) { if (e.say) throw e; if (e.name !== 'SyntaxError') throw new Error('连不上这个地址，看看网络或地址对不对'); }
     const model = String(d.model || '').trim() || (moved ? '' : old.model) || (m.model && (!names.length || names.includes(m.model)) ? m.model : names[0]) || ''; if (!model) throw new Error('还要写上型号的名字');
-    write({ ...read(), [m.id]: { ...(m.moves ? { base } : {}), ...(d.key || old.key && !moved ? { key } : {}), model } }); return { names, model };
+    let by = model; const t = AbortSignal.timeout(90000);
+    try { await askApi({ ...m, base, key, model, json: m.json && base === m.base }, '只回答一个 JSON，不要别的话。', '回答 {"ok":true}', t, n => { by = n; }); }
+    catch (e) { throw new Error(t.aborted ? '连上了，但一分半钟没有回答，换个型号或地址试试' : /没有给出结果/.test(e.message) ? '连上了，但它没有回答。看看接口地址写全没有，有的要以 /v1 结尾' : e.message.replace(/，可以接着改一次$/, '，没有存')); }
+    write({ ...read(), [m.id]: { ...(m.moves ? { base } : {}), ...(d.key || old.key && !moved ? { key } : {}), model } }); return { names, model, by };
   }
   const ask = (id, system, prompt, signal, tell = () => {}) => { if (!ready(id)) throw new Error(why(id)); const c = conf(real(id)); return c.cli ? askCli(c, system, prompt, signal, tell) : askApi(c, system, prompt, signal, tell); };
   return { list, using, ready, why, save, ask, met, label };
@@ -92,7 +95,7 @@ async function askApi(c, system, prompt, signal, tell) {
   try {
     const own = c.base === 'https://api.anthropic.com/v1'; // 只有官方接口认“被拦下时换个型号再答”，中转的不一定认
     const r = await fetch(c.base + (c.native ? '/messages' : '/chat/completions'), { method: 'POST', redirect: 'error', signal: both.signal, headers: { 'content-type': 'application/json', ...headers(c, c.key), ...(c.native && own ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}) }, body: JSON.stringify(c.native ? { model: c.model, max_tokens: 64000, stream: true, ...(own ? { fallbacks: 'default' } : {}), system, messages: [{ role: 'user', content: prompt }] } : { model: c.model, stream: true, ...(c.json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }) });
-    if (!r.ok) { const b = (await r.text()).slice(0, 600); console.error(new Date().toISOString(), c.name, r.status, b); throw Object.assign(new Error({ 401: `${c.name} 的密钥不对`, 402: `${c.name} 的余额不够了，充值，或者换个模型`, 403: `${c.name} 不让这个密钥用`, 404: `${c.name} 没有“${c.model}”这个型号`, 429: `${c.name} 用得太频繁或额度用完了，等一会儿再接着改` }[r.status] || `${c.name} 出错了（${r.status}），可以接着改一次`), { say: true }); }
+    if (!r.ok) { const b = (await r.text()).slice(0, 600); console.error(new Date().toISOString(), c.name, r.status, b); throw Object.assign(new Error({ 401: `${c.name} 的密钥不对`, 402: `${c.name} 的余额不够了，充值，或者换个模型`, 403: `${c.name} 不让这个密钥用`, 404: `${c.name} 没有“${c.model}”这个型号，或者接口地址不对`, 429: `${c.name} 用得太频繁或额度用完了，等一会儿再接着改` }[r.status] || `${c.name} 出错了（${r.status}），可以接着改一次`), { say: true }); }
     const de = new TextDecoder(); let buf = '', text = '', said = false, no = '';
     const line = l => { if (!l.startsWith('data:')) return; const d = l.slice(5).trim(); if (!d || d === '[DONE]') return; let o; try { o = JSON.parse(d); } catch { return; } if (!said && (o.model || o.message?.model)) { said = true; tell(o.model || o.message.model); } if (o.error) throw Object.assign(new Error(`${c.name} 中途出错了，可以接着改一次`), { say: true }); no = o.delta?.stop_reason || no; text += (c.native ? o.delta?.type === 'text_delta' && o.delta.text : o.choices?.[0]?.delta?.content) || ''; };
     for await (const b of r.body) { buf += de.decode(b, { stream: true }); const all = buf.split(/\r?\n/); buf = all.pop(); all.forEach(line); }

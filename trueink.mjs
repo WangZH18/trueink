@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // TrueInk：命令行和本机服务都在这里。没有第三方依赖，Node 18 以上就能跑。
 //   node trueink.mjs                                        打开首页：新建一篇，或者接着改以前的
-//   node trueink.mjs open <论文> [--req <要求文件>]…        开一份，打开页面，打印任务号；加 --with claude|codex|anthropic|deepseek|openai|custom 就由页面用那个模型自己改，--with same 由对话里的 AI 改；加 --ai 是想降 AI 率；--by 写对话里用的模型名
+//   node trueink.mjs open <论文> [--req <要求文件>]…        开一份，打开页面，打印任务号；加 --with claude|codex|anthropic|deepseek|openai|custom 就由页面用那个模型自己改，--with same 由对话里的 AI 改；加 --ai 是把像 AI 写的句子也改顺；--by 写对话里用的模型名
 //   node trueink.mjs apply <任务号> <改动.json>             把 AI 的改动放进页面
 //   node trueink.mjs status <任务号>                        看用户定了哪些
 //   node trueink.mjs show [任务号]                          重新打开页面（不写就是最近一份）
@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { marks } from './docx.mjs';
+import { sheet } from './sheet.mjs';
 import { formatOf, readable, EXTS } from './formats.mjs';
 import { decodeText } from './source.mjs';
 import { openModels } from './models.mjs';
@@ -39,13 +40,14 @@ const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.
 /* ---------- 开一份 ---------- */
 const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
 const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? decodeText(buf).text.replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
+const PLAIN = /AIGC|朱雀|(降|去|除|像)\s*掉?\s*AI|AI\s*(率|检测|查重|腔|味|痕迹)/i; // 要求里提到这些，就把像 AI 写的句子也改顺
 // file 是用户电脑上的论文；从首页拖进来的没有位置，就放在这一篇自己的文件夹里
 function create({ buf, name, file = null, req = '', title = '', some = false, model = null, ai = false, by = '' }) {
   const fmt = formatOf(name), doc = fmt.open(buf, name);
   const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = (doc.keep?.ext || path.extname(name)).toLowerCase();
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), doc.keep?.buf || buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
   title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
-  const like = ai ? scan(doc.view) : new Map();
+  ai ||= PLAIN.test(req); const like = ai ? scan(doc.view) : new Map();
   store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, note: doc.note || '', rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
   // 给 AI 看的：编号的句子。占位符是什么写在后面
   const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${like.has(s.id) ? `\t【${like.get(s.id).join('、')}】` : ''}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
@@ -99,8 +101,8 @@ function exportPaper(job) {
 }
 function exportLog(job) { // 存成表格，Excel 能直接打开
   const s = load(job), f = path.join(HOME, job, 'log.jsonl'), rows = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
-  const cell = v => { const t = String(v ?? '').replace(/⟦\d+⟧/g, '〔公式或引用〕'); return '"' + (/^[=+\-@]/.test(t) ? "'" + t : t).replace(/"/g, '""') + '"'; };
-  return { count: rows.length, ...beside(job, s, '_修改记录.csv', '\ufeff' + [['时间', '谁改的', '改之前', '改之后', '理由'], ...rows.map(r => [new Date(r.at).toLocaleString('zh-CN', { hour12: false }), r.who, r.from, r.to || '（删掉）', r.why])].map(r => r.map(cell).join(',')).join('\r\n')) };
+  const text = v => String(v ?? '').replace(/⟦\d+⟧/g, '〔公式或引用〕'), when = t => { const d = new Date(t), p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  return { count: rows.length, ...beside(job, s, '_修改记录.xlsx', sheet('修改记录', [19, 15, 52, 52, 30], [['时间', '谁改的', '改之前', '改之后', '理由'], ...rows.map(r => [when(r.at), r.who, text(r.from), text(r.to) || '（删掉）', text(r.why)])])) };
 }
 
 /* ---------- 页面自己改：用用户选的模型 ---------- */
@@ -148,7 +150,7 @@ function serve() {
         if (seg[1] === 'projects') {
           if (!POST) return json(res, projects());
           const d = await bodyOf(req, 2.8e8), id = d.model || models.using(), pasted = typeof d.text === 'string', text = pasted ? d.text.trim() : ''; if (pasted && !text) throw new Error('先粘一段文字'); const name = pasted ? '粘贴的文字.txt' : path.basename(String(d.name || '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_'); if (!name) throw new Error('先选一篇论文'); formatOf(name); if (!models.ready(id)) throw new Error(models.why(id));
-          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id, ai: !!d.ai }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
+          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
           if (!d.some) startRun(r.job); return json(res, { job: r.job });
         }
         const job = seg[1], s = fresh(job, load(job));

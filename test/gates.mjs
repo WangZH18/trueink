@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { openDocx, applyEdits, readZip, unpack, marks } from '../docx.mjs';
+import { openDocx, applyEdits, readZip, writeZip, crc32, unpack, marks } from '../docx.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), mine = process.argv[2];
 const src = fs.readFileSync(mine || path.join(HERE, 'fixture.docx'));
@@ -57,6 +57,12 @@ const GATES = [
     if (mine) return '只在自带的例子上测';
     const r = applyEdits(doc, [{ id: '3-0', to: '老年人口不断增加，许多老人自己做饭不便，社区因此开始提供助餐配送。' }, { id: '3-1', to: doc.view[3].s[1].o.replace('，结果', '，具体结果') }]);
     assert.match(r.xml, /<w:b\/>[\s\S]{0,60}<w:t[^>]*>助餐配送<\/w:t>/); assert.match(r.xml, /<w:t[^>]*>，具体结果见表 1。/);
+  }],
+  ['正文错用了标题样式，也当正文改；真标题还是标题', () => {
+    if (mine) return '只在自带的例子上测';
+    const as = (i, x) => { const p = doc.paras[i], t = doc.xml.slice(p.start, p.end).replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '').replace(/^<w:p([^>]*)>/, `<w:p$1><w:pPr><w:outlineLvl w:val="1"/></w:pPr>`); return x.slice(0, p.start) + t + x.slice(p.end); };
+    const raw = Buffer.from(as(3, doc.xml)), v = openDocx(writeZip(doc.files.map(f => f.name === 'word/document.xml' ? { ...f, method: 0, raw, size: raw.length, crc: crc32(raw) } : f))).view;
+    assert.equal(v[3].type, 'p'); assert.equal(v[3].s.length, doc.view[3].s.length); assert.deepEqual(v.map(x => x.type), doc.view.map(x => x.type)); assert.ok(v.some(x => x.type === 'head'));
   }],
 ];
 let n = 0;

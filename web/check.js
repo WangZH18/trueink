@@ -119,8 +119,7 @@ function verdict(r, paras, { seen = [], auto = false } = {}) {
   }
   if (r.kind === 'aigc') {
     const now = scan(paras, true), at = new Map(all.map(x => [x[0], x[1]])), done = [...scan(paras).keys()].filter(k => !now.has(k) && at.get(k).n !== at.get(k).o), did = done.length ? `已改顺 ${done.length} 句` : '';
-    if (now.size) return out('no', [did, `还有 ${now.size} 句像 AI 写的`].filter(Boolean).join('，'), [...now.keys()], done);
-    return /\d|[%％]|检测/.test(r.text) ? out('look', `${did || '没有像 AI 写的句子'}，交之前用学校的平台查一次`, [], done) : out('ok', did, [], done);
+    return out('look', [did, now.size ? `还有 ${now.size} 句像 AI 写的` : '', '数字以学校的平台为准，交之前去查一次'].filter(Boolean).join('，'), [...now.keys()], done); // 这里测不出 AI 率，不说满足没满足
   }
   return out('look', r.look || '这条程序查不了，对着全文看一遍');
 }

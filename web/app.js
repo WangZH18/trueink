@@ -2,7 +2,7 @@
 const LOCAL = window.TRUEINK || null; // 本机打开时由服务填上 { job }；网页版没有
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 // S 是全部状态。每句：o 原文，n 现在的文字，why 改动理由，ask 提问，own 用户自己选过，mark 被划出
-let S = null, sample = null, downloads = null, open = null, see = false, busy = '', pending = null, writing = null;
+let S = null, sample = null, downloads = null, open = null, see = true, busy = '', pending = null, writing = null;
 
 /* ---------- 读文章 ---------- */
 function parse(text) {
@@ -24,7 +24,7 @@ const changed = () => list().filter(([, s]) => s.n !== s.o);
 /* ---------- 学校要求：能查的自己查 ---------- */
 let told = [], bad = new Map(); // told 每条要求的结果；bad 哪句碰着哪几条没满足的
 function tell() {
-  const R = S.picking ? [] : [...S.rules, ...(S.ai && !S.rules.some(r => r.kind === 'aigc') ? [{ text: '降 AI 率', kind: 'aigc' }] : [])]; bad = new Map();
+  const R = S.picking ? [] : S.rules; bad = new Map();
   told = R.map(r => ({ r, ...verdict(r, S.paras, { seen: S.seen, auto: !LOCAL }) })); for (const t of told) if (t.at === 'no') for (const k of t.list) bad.set(k, [...bad.get(k) || [], t.r]);
 }
 // 还有多少是你自己的字：AI 换进来的不算，你自己写的句子全算
@@ -136,7 +136,7 @@ function draw(fresh) {
     const inner = p.s.map((s, b) => {
       const k = a + '-' + b; if (p.type !== 'p') return text(s, p);
       const ask = s.ask && !s.own; if (!S.picking && (ask || open === k)) after += card(k, s, p);
-      return `<span class="s tap${ask ? ' ask' : ''}${s.mark && S.picking ? ' mark' : ''}${rel.has(k) && !S.picking ? ' rel' : ''}${open === k ? ' now' : ''}${fresh && fresh.includes(k) ? ' fresh' : ''}" data-k="${k}" tabindex="0" role="button">${text(s, p)}</span>`;
+      return `<span class="s tap${ask ? ' ask' : ''}${s.mark && S.picking ? ' mark' : ''}${rel.has(k) && !S.picking ? ' rel' : ''}${!see && s.n !== s.o ? ' ch' : ''}${open === k ? ' now' : ''}${fresh && fresh.includes(k) ? ' fresh' : ''}" data-k="${k}" tabindex="0" role="button">${text(s, p)}</span>`;
     }).join('');
     const t = !S.picking && p.type === 'p' && p.s.some(s => s.n !== s.o);
     return `<p class="${p.type}${t ? ' touched' : ''}">${inner}</p>${after}`;
@@ -157,7 +157,7 @@ function bar() {
   const q = asks().length, n = changed().length, m = list().filter(([, s]) => s.mark).length;
   $('see').hidden = S.picking || !n; $('see').setAttribute('aria-pressed', see); $('see').textContent = see ? '只看结果' : '看改动';
   $('track').hidden = LOCAL || S.picking || q > 0 || !n || !downloads;
-  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : S.ai ? '点一下要改的句子，比如检测报告里标红的' : '点一下要改的句子'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
+  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : '点一下要改的句子'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
   else if (q) { $('state').textContent = `改了 ${n} 句，${kept()}% 是你的原话，还有 ${q} 处等你定`; $('next').textContent = '下一处'; $('next').disabled = false; $('next').hidden = false; }
   else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : '没有需要改的地方'; $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
   if (S.msg) $('state').textContent = S.msg;
@@ -215,7 +215,7 @@ async function start(go) {
       Object.assign(next, { rules: (r.rules || []).slice(0, 10), format: Object.fromEntries(Object.entries(r.format || {}).filter(([k, v]) => v && k in FORMAT && typeof v === typeof FORMAT[k])) });
       const wait = next; if (!some) { const keep = S; S = wait; $('work').hidden = true; S.picking = false; try { await polish(null, req); } catch (e) { S = keep; throw e; } } else S = wait;
     }
-    say(''); open = null; see = false; draw(); scrollTo(0, 0);
+    say(''); open = null; see = true; draw(); scrollTo(0, 0);
   } catch (e) { S = null; draw(); say(fail(e), true); } finally { $('run').disabled = false; }
 }
 async function runPicked() {
@@ -293,8 +293,8 @@ function tip() { const demo = $('draft').value.trim() === EXAMPLE.draft && $('re
 $('draft').oninput = $('req').oninput = tip;
 /* ---------- 看到哪、点了哪几句：回来时还在那里 ---------- */
 const spot = LOCAL && 'trueink-' + LOCAL.job; let later = 0;
-function leave() { if (!spot || !S) return; const all = [...$('doc').children], i = all.findIndex(e => e.getBoundingClientRect().bottom > 0); try { localStorage.setItem(spot, JSON.stringify({ i, y: all[i]?.getBoundingClientRect().top || 0, see, marks: S.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : [] })); } catch { /* 浏览器不让存就算了 */ } }
-function back() { let m; try { m = JSON.parse(localStorage.getItem(spot)); } catch { /* 没存过 */ } if (!m) return; see = !!m.see; if (S.picking) for (const [k, s] of list()) if (m.marks?.includes(k)) s.mark = true; draw(); const el = $('doc').children[m.i]; if (el && (m.i || m.y < 0)) scrollBy(0, el.getBoundingClientRect().top - m.y); }
+function leave() { if (!spot || !S) return; const all = [...$('doc').children], i = all.findIndex(e => e.getBoundingClientRect().bottom > 0); try { localStorage.setItem(spot, JSON.stringify({ i, y: all[i]?.getBoundingClientRect().top || 0, clean: !see, marks: S.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : [] })); } catch { /* 浏览器不让存就算了 */ } }
+function back() { let m; try { m = JSON.parse(localStorage.getItem(spot)); } catch { /* 没存过 */ } if (!m) return; see = !m.clean; if (S.picking) for (const [k, s] of list()) if (m.marks?.includes(k)) s.mark = true; draw(); const el = $('doc').children[m.i]; if (el && (m.i || m.y < 0)) scrollBy(0, el.getBoundingClientRect().top - m.y); }
 if (LOCAL) { addEventListener('scroll', () => { clearTimeout(later); later = setTimeout(leave, 250); }, { passive: true }); addEventListener('pagehide', leave); $('doc').addEventListener('click', () => setTimeout(leave)); }
 /* ---------- 本机版：状态存在本机服务里 ---------- */
 let sent = '', posts = 0, known = null;

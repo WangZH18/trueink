@@ -128,7 +128,7 @@ export function openDocx(buf) {
     else if (!bare) type = 'blank';
     else if (/^参\s*考\s*文\s*献/.test(bare) && bare.length < 10) { type = 'head'; refs = true; }
     else if (/^(title|标题)$/i.test(name) || (first && bare.length < 60 && !stop && p.level == null)) type = 'title';
-    else if (p.level != null && p.level < 9) { type = 'head'; refs = false; }
+    else if (p.level != null && p.level < 9 && !(stop && bare.length > 40)) { type = 'head'; refs = false; } // 正文错用了标题样式的，还当正文
     else if (refs || /^\[\d+\]/.test(bare)) type = 'ref';
     else if (/^caption|题注/i.test(name) || (/^(图|表|Figure|Table)\s*\d/i.test(bare) && !stop && bare.length < 80)) type = 'note';
     else if (bare.length < 40 && !stop && /^(第.{1,3}[章节]|[一二三四五六七八九十]+、|[（(][一二三四五六七八九十]+[)）]|\d+(\.\d+)*[\s、.])/.test(bare)) type = 'head';

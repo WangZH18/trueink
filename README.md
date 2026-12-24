@@ -4,9 +4,9 @@
 
 在 Claude Code、Codex 或 DeepSeek Harness 里说一句“润色这篇论文”，浏览器会打开你的论文：
 
-- 有把握的句子直接改好，段落旁边画一条细灰线；
+- 有把握的句子直接改好，删了哪些字、换成什么，在原处标出来；
 - 拿不准的地方标红，在原句下面问你，点一下就换那一句；
-- 能降低 AI 率：勾一下，就把像 AI 写的句子挑出来，改成顺畅自然的话，空的地方问你要具体的；
+- 要求里写一句“去掉 AI 腔”，就把像 AI 写的句子也改得顺畅自然，空的地方问你要具体的；
 - 学校的要求分成没满足、要核对、已满足三类；没满足的列出是哪几句，点一下就过去，当场改；要核对的写清核对什么；
 - 随时看得到还有多少是你的原话，每一句都能改回去；
 - 右边随时能看改完的整篇，也能一键复制；
@@ -71,10 +71,10 @@ Google 文档、腾讯文档、飞书：先下载成 Word。
 | 和对话用的一样 | 什么都不用（默认）。用 DeepSeek Harness 时，对话里改不用填；从首页改要填一次 DeepSeek 密钥，它自己存的那份别的程序读不到 |
 | Claude | 电脑上装好并登录 Claude Code |
 | GPT（Codex） | 电脑上装好并登录 Codex |
-| Claude（密钥）、DeepSeek、GPT（密钥） | 填一次密钥 |
+| Claude（密钥）、DeepSeek、GPT（密钥） | 填一次密钥。接口地址已经填好官方的，用中转的可以换成自己的 |
 | 其他模型 | 填接口地址、密钥、型号。Kimi、通义、智谱、本机的 Ollama 等兼容 OpenAI 的都行 |
 
-论文只会发给你选的那一家。密钥只存在你电脑上的 `settings.json` 里。
+存之前会让它真的回答一句，答不上来就告诉你为什么，不会存。论文只会发给你选的那一家。密钥只存在你电脑上的 `settings.json` 里。
 
 ## 先用自己的论文试一遍
 
@@ -90,7 +90,7 @@ node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 - **扫描的 PDF 改不了。**它其实是一张张照片，程序读不到里面的字。有些 Overleaf 导出的中文 PDF 也读不出来，请直接放 LaTeX 源文件。
 - **排版要你自己调。**学校要求宋体小四、1.5 倍行距，它会提醒你核对，但不会替你改，要在 Word 里自己设。
 - **只改正文。**题目、各级标题、表格、图表名、参考文献和文本框里的字都不动。
-- **AI 率的具体数字，以学校的平台查的为准。**它做的是把像 AI 写的句子挑出来，改得顺畅自然。
+- **测不了 AI 率，也不保证能降多少。**它只能把像 AI 写的句子改得顺畅自然，数字以学校的平台为准。
 - **交之前自己再读一遍。**它会查数字、语气、否定词有没有被改掉，但不是每一种意思变化都查得出来。
 
 接下来做什么，见 [ROADMAP.md](ROADMAP.md)。
@@ -99,6 +99,6 @@ node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 
 “skill 打开本机页面”的做法、在电脑上找 Claude 和 Codex 的办法，来自 [Vibe Learning](https://github.com/Tasihi89/vibe-learning)（MIT）。
 
-降 AI 率的写法参考了 [aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[说人话](https://github.com/MrGeDiao/shuorenhua)、[humanizer](https://github.com/blader/humanizer)、[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（都是 MIT）。AI 常用词是用 [NLPCC 2025 Task 1](https://github.com/NLP2CT/NLPCC-2025-Task1) 公开的真人和 AI 摘要数出来的，英文的来自 [llm-excess-vocab](https://github.com/berenslab/llm-excess-vocab)（MIT）。
+去 AI 腔的写法参考了 [aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[说人话](https://github.com/MrGeDiao/shuorenhua)、[humanizer](https://github.com/blader/humanizer)、[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（都是 MIT）。AI 常用词是用 [NLPCC 2025 Task 1](https://github.com/NLP2CT/NLPCC-2025-Task1) 公开的真人和 AI 摘要数出来的，英文的来自 [llm-excess-vocab](https://github.com/berenslab/llm-excess-vocab)（MIT）。
 
 MIT 协议。

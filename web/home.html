@@ -4,48 +4,49 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#171614);--ink:light-dark(#1d1c1a,#e9e6e0);--soft:light-dark(#6b6862,#a5a099);--line:light-dark(#e3e0da,#38352f);--fill:light-dark(#f6f5f2,#211f1c);--red:light-dark(#b8321f,#f0806a);--wash:light-dark(#fbeeea,#38211b)}
+html{font-size:clamp(16px,12.5px + .28vw,24px)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
-main{max-width:760px;margin:auto;padding:28px 20px 80px}
-h1{font:600 20px/1.5 Georgia,"Times New Roman",serif;margin:0 0 24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.7 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:53.75rem;margin:auto;padding:clamp(1.75rem,6vh,5.5rem) 1.25rem 5rem}
+h1{font:600 1.25rem/1.5 Georgia,"Times New Roman",serif;margin:0 0 1.5rem}
 button,select,input,textarea{font:inherit;color:inherit}
-button{min-height:44px;padding:6px 18px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
+button{min-height:2.75rem;padding:.375rem 1.125rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg);cursor:pointer}
 button:hover{border-color:var(--soft)}
 button.main{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:500}
-button.plain{border:0;background:none;padding:6px 8px;color:var(--soft)}button.plain:hover{color:var(--ink)}
+button.plain{border:0;background:none;padding:.375rem .5rem;color:var(--soft)}button.plain:hover{color:var(--ink)}
 button:disabled{opacity:.45;cursor:default}
-select,input[type=text],input[type=password]{min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+select,input[type=text],input[type=password]{min-height:2.75rem;padding:.375rem .75rem;border:1px solid var(--line);border-radius:.5rem;background:var(--bg)}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
 #box.over{border-color:var(--ink);background:var(--fill)}
-.lab{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;margin:0 0 6px;font-weight:500}.lab+div{margin-bottom:20px}
-.box{border:1px solid var(--line);border-radius:12px}.box:has(textarea:focus-visible){border-color:var(--soft)}
-.tabs{display:flex;gap:4px}.tabs button{border:0;padding:6px 12px;font-weight:400;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:500}
-.pick{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:30px 22px;cursor:pointer;overflow-wrap:anywhere}
-.pick span{padding:8px 18px;border:1px solid var(--line);border-radius:8px}.pick:hover span{border-color:var(--soft)}.pick small{font-size:15px;color:var(--soft)}.pick.has small{font-size:16px;font-weight:500;color:var(--ink);order:-1;flex:1 1 200px}
+.lab{display:flex;justify-content:space-between;align-items:center;gap:.5rem;min-height:2.75rem;margin:0 0 .375rem;font-weight:500}.lab+div{margin-bottom:1.25rem}
+.box{border:1px solid var(--line);border-radius:.75rem}.box:has(textarea:focus-visible){border-color:var(--soft)}
+.tabs{display:flex;gap:.25rem}.tabs button{border:0;padding:.375rem .75rem;font-weight:400;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:500}
+.pick{display:flex;flex-wrap:wrap;gap:.375rem 1rem;align-items:center;padding:clamp(1.25rem,3.5vh,2.75rem) 1.625rem;cursor:pointer;overflow-wrap:anywhere}
+.pick span{padding:.5rem 1.125rem;border:1px solid var(--line);border-radius:.5rem}.pick:hover span{border-color:var(--soft)}.pick small{font-size:.9375rem;color:var(--soft)}.pick.has small{font-size:1rem;font-weight:500;color:var(--ink);order:-1;flex:1 1 12.5rem}
 .file{position:absolute;opacity:0;width:1px;height:1px}
-.file:focus-visible+span{outline:2px solid var(--red);outline-offset:4px}
-textarea{display:block;width:100%;min-height:104px;padding:16px 22px;border:0;background:none;resize:none;field-sizing:content;max-height:300px}
+.file:focus-visible+span{outline:2px solid var(--red);outline-offset:.25rem}
+textarea{display:block;width:100%;min-height:clamp(5.5rem,13vh,8.25rem);padding:1.125rem 1.625rem;border:0;background:none;resize:none;field-sizing:content;max-height:18.75rem}
 textarea:focus-visible{outline:0}
 textarea::placeholder{color:var(--soft);opacity:1}
-.link{color:var(--soft);font-weight:400;cursor:pointer;padding:9px 0;overflow-wrap:anywhere;text-align:right}.link:hover{color:var(--ink)}.link span{text-decoration:underline;text-underline-offset:4px}
-#draft{min-height:150px}
-.go{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:18px}
-.go label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}.go input{accent-color:var(--ink);width:18px;height:18px;margin:0}
+.link{color:var(--soft);font-weight:400;cursor:pointer;padding:.5625rem 0;overflow-wrap:anywhere;text-align:right}.link:hover{color:var(--ink)}.link span{text-decoration:underline;text-underline-offset:.25rem}
+#draft{min-height:9.375rem}
+.go{display:flex;flex-wrap:wrap;gap:.625rem .875rem;align-items:center;margin-top:1.125rem}
+.go label{display:flex;gap:.5rem;align-items:center;min-height:2.75rem;cursor:pointer}.go input{accent-color:var(--ink);width:1.125rem;height:1.125rem;margin:0}
 .grow{flex:1}
 #use{cursor:default}#use select{max-width:100%}
-#set{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;padding:16px;border-radius:10px;background:var(--fill)}#set input{flex:1 1 200px}#set p{flex:1 1 100%;margin:0;font-size:15px;color:var(--soft)}
-.at{display:flex;flex-wrap:wrap;gap:10px}.at input{flex:1 1 260px}#where{margin-bottom:28px}
-#tip,.tip{margin:14px 0 0;color:var(--red);min-height:27px}
-#place{margin:48px 0 0;font-size:14px;color:var(--soft);overflow-wrap:anywhere}#place button{font-size:14px;text-decoration:underline;text-underline-offset:4px}
-h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
-.row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:14px 0}
-.row a{flex:1;color:inherit;text-decoration:none;overflow-wrap:anywhere}.row a b{display:block;font-weight:500}.row a:hover b{text-decoration:underline;text-underline-offset:4px}
-.row small,.row .t{font-size:14px;color:var(--soft)}.row em{font-style:normal;color:var(--red)}
+#set{display:grid;gap:.75rem;margin-top:.875rem;padding:1.25rem 1.375rem;border-radius:.625rem;background:var(--fill)}#set label{display:grid;grid-template-columns:5em 1fr;align-items:center}#set input{width:100%}#set p{margin:0;font-size:.9375rem;color:var(--soft)}#set button{justify-self:start}
+.at{display:flex;flex-wrap:wrap;gap:.625rem}.at input{flex:1 1 16.25rem}#where{margin-bottom:1.75rem}
+#tip,.tip{margin:.875rem 0 0;color:var(--red);min-height:1.6875rem}#tip.good{color:var(--ink)}
+#place{margin:3rem 0 0;font-size:.875rem;color:var(--soft);overflow-wrap:anywhere}#place button{font-size:.875rem;text-decoration:underline;text-underline-offset:.25rem}
+h2{font-size:1rem;font-weight:500;color:var(--soft);margin:2.75rem 0 .375rem}
+.row{display:flex;align-items:center;gap:.5rem;border-top:1px solid var(--line);padding:.875rem 0}
+.row a{flex:1;color:inherit;text-decoration:none;overflow-wrap:anywhere}.row a b{display:block;font-weight:500}.row a:hover b{text-decoration:underline;text-underline-offset:.25rem}
+.row small,.row .t{font-size:.875rem;color:var(--soft)}.row em{font-style:normal;color:var(--red)}
 .row input{flex:1}
 .acts{display:flex;flex:none;opacity:0;transition:opacity .15s}.row:hover .acts,.row:focus-within .acts{opacity:1}@media (hover:none){.acts{opacity:1}}
-.acts button{font-size:14px}
-@media (max-width:560px){.row{flex-wrap:wrap}.row a{flex-basis:100%}.acts{margin-left:-8px}}
+.acts button{font-size:.875rem}
+@media (max-width:560px){.row{flex-wrap:wrap}.row a{flex-basis:100%}.acts{margin-left:-.5rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><main>
 <h1>TrueInk</h1>
@@ -60,7 +61,7 @@ h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 <textarea id="draft" aria-label="要润色的文字" placeholder="把要润色的那段粘到这里" hidden></textarea></div>
 <div class="lab"><label for="req">要求（可以不写）</label><label class="link"><input class="file" type="file" id="rule"><span>选要求文件</span></label></div>
 <div class="box"><textarea id="req" placeholder="粘学校的要求，或者写你想怎么改。比如：不用第一人称，口语改成书面语"></textarea></div>
-<div class="go"><label><input type="checkbox" id="ai">降 AI 率</label><label><input type="checkbox" id="some">只改几句，我自己点</label><span class="grow"></span><label id="use">润色用<select id="model"></select></label><button type="button" class="plain" id="edit" hidden>设置</button><button class="main" id="start">开始</button></div>
+<div class="go"><label><input type="checkbox" id="some">只改几句，我自己点</label><span class="grow"></span><label id="use">润色用<select id="model"></select></label><button type="button" class="plain" id="edit" hidden>设置</button><button class="main" id="start">开始</button></div>
 <div id="set" hidden></div>
 <p id="tip" role="status"></p>
 </form>
@@ -71,7 +72,7 @@ h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 let cfg = null, paper = null, rule = null, data = { list: [], trash: [] }, naming = '', sure = '', binOpen = false, busy = false;
 const call = async (p, b) => { let r; try { r = await (await fetch('/api/' + p, b === undefined ? {} : { method: 'POST', body: JSON.stringify(b) })).json(); } catch { throw new Error('本机服务停了，在对话里说“打开 TrueInk”再开起来'); } if (r.error) throw new Error(r.error); return r; };
-const say = t => { $('tip').textContent = t || ''; }, tried = async f => { try { say(); await f(); } catch (e) { say(e.message); } };
+const say = (t, good) => { $('tip').textContent = t || ''; $('tip').classList.toggle('good', !!good); }, tried = async f => { try { say(); await f(); } catch (e) { say(e.message); } };
 const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('这个文件读不出来')); r.readAsDataURL(f); });
 
 /* ---------- 新建 ---------- */
@@ -84,16 +85,13 @@ $('rule').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if
 for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { e.preventDefault(); $('box').classList.toggle('over', t === 'dragover'); if (t === 'drop') takePaper(e.dataTransfer.files[0]); });
 $('new').onsubmit = e => { e.preventDefault(); if (busy) return; tried(async () => {
   if (byText ? !$('draft').value.trim() : !paper) throw new Error(byText ? '先粘一段文字' : '先选一篇文档'); const m = cur(); if (!m.ready) { form(true); throw new Error(m.why); }
-  busy = true; $('start').disabled = true; try { const r = await call('projects', { ...(byText ? { text: $('draft').value } : { name: paper.name, data: await b64(paper) }), req: $('req').value, model: m.id, some: $('some').checked, ai: $('ai').checked, ...(rule ? { reqName: rule.name, reqData: await b64(rule) } : {}) }); forget(); location.href = '/' + r.job; } finally { busy = false; $('start').disabled = false; }
+  busy = true; $('start').disabled = true; try { const r = await call('projects', { ...(byText ? { text: $('draft').value } : { name: paper.name, data: await b64(paper) }), req: $('req').value, model: m.id, some: $('some').checked, ...(rule ? { reqName: rule.name, reqData: await b64(rule) } : {}) }); forget(); location.href = '/' + r.job; } finally { busy = false; $('start').disabled = false; }
 }); };
 
 // 写到一半离开，回来还在。只存在这个浏览器里；文件要重新选
-const draft = () => { try { localStorage.setItem('trueink-new', JSON.stringify({ text: $('draft').value, req: $('req').value, byText, some: $('some').checked, ai: $('ai').checked })); } catch { /* 浏览器不让存就算了 */ } }, forget = () => { try { localStorage.removeItem('trueink-new'); } catch { /* 同上 */ } };
-let told = false; // 要求里提到 AI 率，就先勾上；他自己动过就听他的
-$('ai').onchange = () => { told = true; };
-$('req').addEventListener('input', () => { if (!told) $('ai').checked = /AIGC|AI\s*(率|检测|查重|生成)|降\s*AI|朱雀/i.test($('req').value); });
+const draft = () => { try { localStorage.setItem('trueink-new', JSON.stringify({ text: $('draft').value, req: $('req').value, byText, some: $('some').checked })); } catch { /* 浏览器不让存就算了 */ } }, forget = () => { try { localStorage.removeItem('trueink-new'); } catch { /* 同上 */ } };
 $('new').addEventListener('input', draft); $('new').addEventListener('click', draft);
-try { const d = JSON.parse(localStorage.getItem('trueink-new')); if (d) { $('draft').value = d.text || ''; $('req').value = d.req || ''; $('some').checked = !!d.some; $('ai').checked = !!d.ai; if (d.byText) way(true); } } catch { /* 没存过 */ }
+try { const d = JSON.parse(localStorage.getItem('trueink-new')); if (d) { $('draft').value = d.text || ''; $('req').value = d.req || ''; $('some').checked = !!d.some; if (d.byText) way(true); } } catch { /* 没存过 */ }
 
 /* ---------- 数据放哪：第一次用先选 ---------- */
 function where(on) { const first = !cfg.chosen; $('where').hidden = !on; for (const i of ['new', 'mine', 'bin']) $(i).hidden = on; $('place').hidden = on || !cfg.home; if (!on) return; $('dir').value = cfg.home; $('nodir').hidden = first; $('tip2').textContent = ''; scrollTo(0, 0); }
@@ -107,11 +105,11 @@ const cur = () => cfg.models.find(m => m.id === $('model').value), set = () => {
 async function settings() { cfg = await call('settings'); $('model').innerHTML = cfg.models.map(m => `<option value="${m.id}">${esc(m.need === "要填密钥" ? m.name.replace("（密钥）", "") : m.name)}${m.ready ? '' : `（${esc(m.need)}）`}</option>`).join(''); $('model').value = cfg.use; $('paper').accept = cfg.exts.join(','); $('rule').accept = [...new Set([...cfg.exts, '.txt', '.md'])].join(','); form(false); $('place').hidden = !cfg.home || !cfg.chosen; if (cfg.home && !cfg.chosen) where(true); $('place').firstChild.textContent = `论文、修改记录和密钥都存在这台电脑的 ${cfg.home}`; }
 function form(open) {
   const m = set(); $('edit').hidden = m.cli || !m.ready; $('set').hidden = !(open || !m.ready); if ($('set').hidden) return;
-  $('set').innerHTML = m.cli ? `<p>${esc(m.why)}</p>` : `${m.moves ? `<input type="text" id="base" aria-label="接口地址" placeholder="接口地址，https:// 开头" value="${esc(m.base)}">` : ''}<input type="password" id="key" aria-label="密钥" autocomplete="off" placeholder="${m.hasKey ? '密钥已存好，不换就空着' : `${esc(m.name.replace('（密钥）', ''))} 的密钥`}"><input type="text" id="kind" list="names" aria-label="型号" placeholder="型号" value="${esc(m.model)}"><datalist id="names"></datalist><button type="button" id="keep">存好</button><p>${m.say && !m.ready ? esc(m.say) + '。' : ''}密钥只存在这台电脑上。论文会发给你选的这家。</p>`;
+  $('set').innerHTML = m.cli ? `<p>${esc(m.why)}</p>` : `<label>接口地址<input type="text" id="base" spellcheck="false" placeholder="https:// 开头" value="${esc(m.base)}"></label><label>密钥<input type="password" id="key" autocomplete="off" placeholder="${m.hasKey ? '已存好，不换就空着' : 'sk-…'}"></label><label>型号<input type="text" id="kind" spellcheck="false" value="${esc(m.model)}"></label><p>${m.say && !m.ready ? esc(m.say) + '。' : ''}密钥只存在这台电脑上。论文会发给这个地址。</p><button type="button" id="keep">连一次，存好</button>`;
 }
-$('model').onchange = () => tried(async () => { form(false); await call('settings', { use: $('model').value }); });
-$('edit').onclick = () => { if ($('set').hidden) form(true); else $('set').hidden = true; };
-const keep = () => tried(async () => { const id = set().id, use = cur().id, b = $('keep'); b.disabled = true; b.textContent = '正在试'; try { await call('settings', { id, use, key: $('key').value, model: $('kind').value, ...($('base') ? { base: $('base').value } : {}) }); await settings(); } finally { if (b.isConnected) { b.disabled = false; b.textContent = '存好'; } } });
+$('model').onchange = () => tried(async () => { form(false); await call('settings', { use: $('model').value }); $('set').scrollIntoView({ block: 'nearest' }); });
+$('edit').onclick = () => { if ($('set').hidden) { form(true); $('set').scrollIntoView({ block: 'nearest' }); } else $('set').hidden = true; };
+const keep = () => tried(async () => { const id = set().id, use = cur().id, b = $('keep'); b.disabled = true; b.textContent = '正在等它回答'; try { const r = await call('settings', { id, use, key: $('key').value, model: $('kind').value, base: $('base').value }); await settings(); say(`连上了，${r.by} 回答了`, true); } finally { if (b.isConnected) { b.disabled = false; b.textContent = '连一次，存好'; } } });
 $('set').onclick = e => { if (e.target.id === 'keep') keep(); };
 $('set').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if ($('keep')) keep(); } };
 
