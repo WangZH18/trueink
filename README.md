@@ -29,6 +29,18 @@ node install.mjs
 node trueink.mjs
 ```
 
+## 能改哪些文件
+
+| 文件 | 存出来是什么 |
+|---|---|
+| Word `.docx` | 新的 `.docx`，排版不动 |
+| 老 Word `.doc`、WPS `.wps` | 新的 `.docx`。电脑上要有 Word、WPS 或 LibreOffice 帮忙转 |
+| LaTeX `.tex`，或整个项目的 `.zip`（Overleaf 能直接下载） | 同样的 `.tex` 或 `.zip`，公式、命令、引用不动 |
+| Markdown `.md`、纯文本 `.txt` | 同样的格式 |
+| PDF `.pdf` | 一份 Word 修改对照表：第几页、原句、改后。PDF 改不回去，照着改原稿 |
+
+Google 文档、腾讯文档、飞书：先下载成 Word。
+
 ## 用你自己的模型
 
 在首页选一个：
@@ -46,12 +58,14 @@ node trueink.mjs
 
 ```bash
 node test/gates.mjs "你的论文.docx"
+node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 ```
 
 它把每一句都改一下，再检查排版、表格、图片、公式、脚注有没有被碰到。不会改你的文件。
 
 ## 现在还不行的
 
+- 扫描的 PDF 读不了；有些用 Overleaf 编译的中文 PDF 也读不出字，请直接用 LaTeX 源文件。
 - 不会按学校要求改字体、行距、页边距，保持原来的样子。
 - 不改标题、表格里的字、图表名、参考文献和文本框。
 - 不保证 AI 率检测的分数。它尽量少动你的字，但谁也保证不了检测平台怎么判。

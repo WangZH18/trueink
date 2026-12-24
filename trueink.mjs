@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { marks } from './docx.mjs';
 import { formatOf, readable, EXTS } from './formats.mjs';
+import { decodeText } from './source.mjs';
 import { openModels } from './models.mjs';
 import { polish, askWish, allIds } from './polish.mjs';
 
@@ -36,18 +37,18 @@ const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.
 
 /* ---------- 开一份 ---------- */
 const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
-const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? buf.toString('utf8').replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
+const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? decodeText(buf).text.replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
 // file 是用户电脑上的论文；从首页拖进来的没有位置，就放在这一篇自己的文件夹里
 function create({ buf, name, file = null, req = '', title = '', some = false, model = null }) {
   const fmt = formatOf(name), doc = fmt.open(buf, name);
   const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = (doc.keep?.ext || path.extname(name)).toLowerCase();
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), doc.keep?.buf || buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
   title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
-  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
+  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, note: doc.note || '', rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
   // 给 AI 看的：编号的句子。占位符是什么写在后面
   const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
   fs.writeFileSync(path.join(dir, 'sentences.txt'), lines.join('\n'));
-  return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim() };
+  return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim(), note: doc.note || '' };
 }
 
 /* ---------- 放进 AI 的改动 ---------- */
@@ -92,7 +93,7 @@ function beside(job, s, tail, body) {
 function exportPaper(job) {
   const s = load(job), [fmt, doc] = original(job, s);
   const edits = s.paras.flatMap((p, a) => p.type === 'p' ? p.s.map((x, b) => ({ id: `${a}-${b}`, to: x.n, o: x.o })).filter(x => x.to !== x.o) : []);
-  const r = fmt.apply(doc, edits); return { ...beside(job, s, '_润色' + (fmt.outExt || s.ext || '.docx'), r.buffer), done: r.done.length, refused: r.refused };
+  const r = fmt.apply(doc, edits); return { ...beside(job, s, (fmt.tail || '_润色') + (fmt.outExt || s.ext || '.docx'), r.buffer), done: r.done.length, refused: r.refused };
 }
 function exportLog(job) { // 存成表格，Excel 能直接打开
   const s = load(job), f = path.join(HOME, job, 'log.jsonl'), rows = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [];
@@ -155,6 +156,7 @@ function serve() {
           note(job, rows); store(job, s, true); return json(res, {}); // 自己页面存的，不用再推回去
         }
         if (seg[2] === 'run') { startRun(job, await bodyOf(req, 2e6)); return json(res, {}); }
+        if (seg[2] === 'noted') { s.note = ''; store(job, s, true); return json(res, {}); }
         if (seg[2] === 'stop') { RUNS.get(job)?.abort(); return json(res, {}); }
         if (seg[2] === 'wish') { const d = await bodyOf(req, 1e5), id = s.model || models.using(); return json(res, { to: await askWish((...a) => models.ask(id, ...a), s, String(d.id), d.text, AbortSignal.timeout(9e5)) }); }
         if (seg[2] === 'rename') { const t = String((await bodyOf(req, 1e4)).title || '').trim().slice(0, 80), n = load(job); if (t) { n.title = t; store(job, n); } return json(res, {}); }
@@ -200,7 +202,7 @@ async function main([cmd, ...args]) {
     const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
     if (id) { const x = await (await fetch(`${URL0}/api/${r.job}/run`, { method: 'POST', body: '{}' })).json(); if (x.error) die(x.error); }
     browse(`${URL0}/${r.job}`);
-    return console.log(`任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}`);
+    return console.log(`任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}${r.note ? `\n告诉用户 ${r.note}` : ''}`);
   }
   if (cmd === 'apply') { const r = putIn(args[0], JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, ''))); return console.log(`直接改好 ${r.done} 句，等用户定 ${r.asked.length} 处${r.back.length ? `\n退回 ${r.back.length} 句，改对后再 apply 一次：\n${r.back.join('\n')}` : ''}`); }
   if (cmd === 'status') { const l = load(args[0]).paras.flatMap(p => p.type === 'p' ? p.s : []), w = l.filter(s => s.ask && !s.own); return console.log(`共 ${l.length} 句，改了 ${l.filter(s => s.n !== s.o).length} 句，还有 ${w.length} 处等用户定${w.map(s => '\n- ' + s.ask.q).join('')}`); }

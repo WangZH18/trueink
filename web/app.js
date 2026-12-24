@@ -100,6 +100,7 @@ function draw(fresh) {
   $('rules').hidden = S.picking || !R.length;
   $('rules').querySelector('summary').textContent = `${R.length} 条要求，${no ? no + ' 条还没符合' : un ? un + ' 条要你自己核对' : '都符合'} ▾`;
   $('rules').querySelector('ul').innerHTML = R.map(([r, ok, t]) => `<li class="${ok === false ? 'no' : ''}">${ok ? '✓' : ok === false ? '✗' : '·'} ${esc(r.text)}${t ? `<span style="color:var(--soft)">　${esc(t)}</span>` : ''}</li>`).join('');
+  $('note').hidden = !S.note; $('note').firstChild.textContent = S.note || '';
   bar();
 }
 function bar() {
@@ -210,6 +211,7 @@ async function save(tracked) {
 /* ---------- 操作 ---------- */
 $('run').onclick = () => start();
 $('back').onclick = () => { if (LOCAL) return void (location.href = '/'); S = null; open = pending = null; draw(); tip(); scrollTo(0, 0); };
+$('note').lastChild.onclick = () => { S.note = ''; $('note').hidden = true; if (LOCAL) call('noted').catch(() => {}); };
 $('see').onclick = () => { see = !see; draw(); };
 $('track').onclick = () => save(true);
 $('next').onclick = () => S.picking ? runPicked() : asks().length ? goNext() : save(false);

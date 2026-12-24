@@ -19,6 +19,11 @@
 | `polish.mjs` | 页面自己改时的提示词、分批、断了接着改 |
 | `web/home.html` | 首页：新建、选模型、全部论文、回收站 |
 | `docx.mjs` | 读写 Word。只替换文字，别的字节原样留着 |
+| `doc.mjs` | 老 Word 和 WPS：请电脑上的 Word、WPS 或 LibreOffice 转成 `.docx` |
+| `source.mjs` | LaTeX、Markdown、纯文本共用：记位置、只换字、改完再读一遍核对、GBK 编码 |
+| `tex.mjs`、`md.mjs`、`txt.mjs` | 各格式怎么认出正文。不认得的一律留在原处不改 |
+| `pdf.mjs` | 只读 PDF，存成修改对照表 |
+| `test/formats.mjs`、`test/samples/` | 上面这些格式的过关测试和样例 |
 | `web/app.js`、`web/index.html` | 页面。网页版 demo 和本机版共用，本机版有 `window.TRUEINK` |
 | `web/check.js` | 判断意思有没有变的规则，页面和命令行共用 |
 | `web/word.js`、`web/example.js` | 改动对比；网页版 demo 的例子和导出 |

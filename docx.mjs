@@ -15,7 +15,7 @@ export function readZip(buf) {
   const n = buf.readUInt16LE(e + 10); let p = buf.readUInt32LE(e + 16); const out = [];
   for (let i = 0; i < n; i++) {
     const nameLen = buf.readUInt16LE(p + 28), extra = buf.readUInt16LE(p + 30), note = buf.readUInt16LE(p + 32), at = buf.readUInt32LE(p + 42);
-    const f = { name: buf.toString('utf8', p + 46, p + 46 + nameLen), flags: buf.readUInt16LE(p + 8), method: buf.readUInt16LE(p + 10), time: buf.readUInt32LE(p + 12), crc: buf.readUInt32LE(p + 16), size: buf.readUInt32LE(p + 24), attr: buf.readUInt32LE(p + 38) };
+    const f = { name: buf.toString('utf8', p + 46, p + 46 + nameLen), nameRaw: buf.subarray(p + 46, p + 46 + nameLen), flags: buf.readUInt16LE(p + 8), method: buf.readUInt16LE(p + 10), time: buf.readUInt32LE(p + 12), crc: buf.readUInt32LE(p + 16), size: buf.readUInt32LE(p + 24), attr: buf.readUInt32LE(p + 38) };
     const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
     f.raw = buf.subarray(start, start + buf.readUInt32LE(p + 20));
     out.push(f); p += 46 + nameLen + extra + note;
@@ -26,7 +26,7 @@ export const unpack = f => f.method === 8 ? zlib.inflateRawSync(f.raw) : f.raw;
 export function writeZip(files) {
   const body = [], dir = []; let at = 0;
   for (const f of files) {
-    const name = Buffer.from(f.name, 'utf8'), h = Buffer.alloc(30), c = Buffer.alloc(46), flags = f.flags & ~8; // 大小直接写在前面，不用后置说明
+    const name = f.nameRaw || Buffer.from(f.name, 'utf8'), h = Buffer.alloc(30), c = Buffer.alloc(46), flags = f.flags & ~8; // 大小直接写在前面，不用后置说明
     h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(flags, 6); h.writeUInt16LE(f.method, 8); h.writeUInt32LE(f.time, 10); h.writeUInt32LE(f.crc, 14); h.writeUInt32LE(f.raw.length, 18); h.writeUInt32LE(f.size, 22); h.writeUInt16LE(name.length, 26);
     c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(flags, 8); c.writeUInt16LE(f.method, 10); c.writeUInt32LE(f.time, 12); c.writeUInt32LE(f.crc, 16); c.writeUInt32LE(f.raw.length, 20); c.writeUInt32LE(f.size, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(f.attr, 38); c.writeUInt32LE(at, 42);
     body.push(h, name, f.raw); dir.push(c, name); at += 30 + name.length + f.raw.length;
@@ -145,8 +145,8 @@ export function split(text) {
 }
 
 /* ---------- 改 ---------- */
-const cut = s => s.match(/⟦\d+⟧|[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g) || [];
-function ops(A, B) { // 最少改动：留下的字原地不动，这样加粗、上标都跟着留下
+export const cut = s => s.match(/⟦\d+⟧|[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g) || [];
+export function ops(A, B) { // 最少改动：留下的字原地不动，这样加粗、上标都跟着留下
   const n = A.length, m = B.length, T = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1)), out = [];
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) T[i][j] = A[i] === B[j] ? T[i + 1][j + 1] + 1 : Math.max(T[i + 1][j], T[i][j + 1]);
   let i = 0, j = 0;
