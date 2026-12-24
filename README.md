@@ -1,50 +1,139 @@
-# TrueInk · 真迹
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg">
+    <img src="docs/readme/hero-light.svg" width="880" alt="TrueInk 真迹。墨迹是你的，朱笔只改病句。">
+  </picture>
+</p>
 
-润色论文，不改变你的意思，也不弄乱排版。
+<p align="center">
+  论文润色工具，在你的原稿上一句一句改。<br>
+  有把握的直接改，拿不准的停下来问你。<br>
+  表格、公式、图片，都留在原处。
+</p>
 
-在 Claude Code、Codex 或 DeepSeek Harness 里说一句“润色这篇论文”，浏览器会打开你的论文：
+<p align="center">
+  <a href="#从头改一篇">看它怎么改</a>　·　<a href="#安装">安装</a>　·　<a href="#能改哪些文件">支持的格式</a>　·　<a href="#现在还做不到的">做不到的</a>
+</p>
 
-- 有把握的句子直接改好，删了哪些字、换成什么，在原处标出来；
-- 拿不准的地方标红，在原句下面问你，点一下就换那一句；
-- 要求里写一句“去掉 AI 腔”，就把像 AI 写的句子也改得顺畅自然，空的地方问你要具体的；
-- 学校的要求分成没满足、要核对、已满足三类；没满足的列出是哪几句，点一下就过去，当场改；要核对的写清核对什么；
-- 随时看得到还有多少是你的原话，每一句都能改回去；
-- 右边随时能看改完的整篇，也能一键复制；
-- 存成新文件。表格、图片、公式、脚注、样式留在原处，原文件不动。
+<p align="center">
+  <img src="docs/readme/demo.webp" width="840" alt="动图：说一句“润色这篇论文”，改动出现在原文里；拿不准的地方在原句下面提问；不喜欢的一句改回去；最后存成新的 Word。">
+</p>
 
-每篇论文单独一个，首页能看到全部，随时接着改。数据只存在你自己的电脑上。
+<!-- 视频放这里。成片出来后，封面存成 docs/readme/video.png，把下面三行的注释去掉，换上 B 站的链接：
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV号"><img src="docs/readme/video.png" width="840" alt="看完整演示"></a>
+</p>
+-->
+
+## 只想改几个病句，它还你一篇新文章
+
+把论文贴给 AI 润色，怕的就是这个：“3 个食堂”变成“5 个”，“可能”不见了，表格散了一地，你还得拿着两份稿子，一句一句找它动过哪里。
+
+TrueInk 不另写一篇，只在你的原稿上落笔。
+
+| | 把论文贴给 AI | 用 TrueInk |
+|---|---|---|
+| **拿回来的** | 一篇新文字 | 你的原稿，删了什么、换成什么，都标在原处 |
+| **没把握的地方** | 可能不声不响就替你写了 | 停下来问你 |
+| **有一句不满意** | 再来一遍，别的句子也跟着变 | 只把那一句改回去 |
+| **Word 排版** | 粘回去重新调 | 只换字，别的不动 |
+
+## 从头改一篇
+
+图里都是真的页面。论文是编的，食堂、数字和文献也是。
+
+### 一、说一句话
+
+在 Claude Code、Codex 或 DeepSeek Harness 里，把论文给它，说：
+
+> 润色这篇论文，学校的要求在这个文件里。
+
+浏览器会自己打开，论文就在里面。
+
+### 二、有把握的，改在原处
+
+<img src="docs/readme/changes.png" alt="改动直接标在论文里：删掉的字灰底划线，换上的字是红色">
+
+划掉的是删去的字，红的是换上的字。最下面一直写着，还有多少是你的原话。
+
+### 三、拿不准的，停下来问你
+
+<img src="docs/readme/ask.png" alt="前面写 3 个食堂，这里写 4 个，页面在原句下面问哪个对">
+
+前面写 3 个食堂，后面写 4 个，哪个对只有你知道。没有出处的数字、说得太满的结论、没有内容的空话，也会这样问。选一个，就换那一句；都不合适，就自己写。
+
+### 四、学校的要求，一条一条对
+
+<img src="docs/readme/rules.png" alt="学校的要求分成没满足、要核对、已满足三类，没满足的列出是哪一句">
+
+没满足的，指给你看是哪一句，点一下就过去。程序查不了的，写清楚要你去核对什么。
+
+### 五、存成新的 Word，排版照旧
+
+<img src="docs/readme/word.png" alt="左边是原稿，右边是润色后的 Word：标题、三线表、公式和图都在原处">
+
+原文件不动，旁边多出一份 `开题报告_润色.docx`。
+
+一个 `.docx` 拆开，其实是一包小文件。图里这篇有 20 个，改完以后 19 个一个字节都没变；剩下的那个存着正文，变的也只有字。
+
+## 还能这样用
+
+- **只改几句**。点中要改的句子，别的一概不碰。
+- **说说想怎么改**。点开一句，写“再短一点”，只重写这一句。
+- **随时反悔**。每一句都能改回去，也能自己写。
+- **边改边看整篇**。右边就是改完的样子，能一键复制。
+- **去掉 AI 腔**。在要求里写上这么一句，像 AI 写的句子会改得顺畅自然，空话会来问你具体的内容。哪些算 AI 爱用的词，是拿 2700 篇真人摘要和 8100 篇 AI 摘要数出来的。
+- **留一份修改记录**。什么时候、谁改的、改前改后各是什么，存成 Excel 表。
+- **一篇论文一个项目**。改到一半关掉，下次接着改；删错了，回收站里找得回来。
+
+<details>
+<summary>看看首页</summary>
+<br>
+<img src="docs/readme/home.png" alt="首页：选文档或粘一段文字，写要求，选模型；下面是全部论文">
+</details>
 
 ## 安装
 
-需要 Node.js 18 或以上。Claude Code、Codex、DeepSeek Harness 都能用，一条命令三个一起装好。
+需要 Node.js 18 或以上，不用装别的依赖。Claude Code、Codex、DeepSeek Harness 一次装好。
 
-让 AI 帮你装，把这句话发给它：
+**让 AI 帮你装**，把这句话发给它：
 
-> 把 https://github.com/WangZH18/trueink 下载到我电脑上，照 README 的“安装”帮我装好。先问我数据放哪个文件夹。
+```text
+把 https://github.com/WangZH18/trueink 下载到我电脑上，照 README 的“安装”帮我装好。先问我数据放哪个文件夹。
+```
 
-自己装，下载后在文件夹里运行：
+**自己装**，下载后在文件夹里运行：
 
 ```bash
 node install.mjs
 ```
 
-| 工具 | 装到哪 | 怎么叫出来 | 第一次会问你什么 |
-|---|---|---|---|
-| Claude Code | `~/.claude/skills/trueink` | 说“润色这篇论文”，或打 `/trueink` | 能不能运行这条命令，点同意 |
-| Codex | `~/.agents/skills/trueink-polish-paper` | 说“润色这篇论文”，或打 `$trueink` 选弹出来的那个 | 能不能在沙箱外运行，点同意 |
-| DeepSeek Harness | 和 Codex 共用一份 | 说“润色这篇论文”，或打 `/trueink` 选弹出来的那个 | 能不能用 `danger-full-access` 运行这一条，点同意 |
+装好以后，新开一个对话：
 
-要在沙箱外运行，是因为它得在你电脑上开一个网页、把论文存进你选的文件夹。名字里带 `polish-paper`，是因为新版 Codex 只给 AI 看技能的名字，不写清楚它不会自动用。
+| 工具 | 怎么叫出来 | 第一次会问你什么 |
+|---|---|---|
+| Claude Code | 说“润色这篇论文”，或打 `/trueink` | 能不能运行这条命令，点同意 |
+| Codex | 说“润色这篇论文”，或打 `$trueink` 选弹出来的那个 | 能不能在沙箱外运行，点同意 |
+| DeepSeek Harness | 说“润色这篇论文”，或打 `/trueink` 选弹出来的那个 | 能不能用 `danger-full-access` 运行这一条，点同意 |
 
-更新：下载新的盖上去，再运行一次 `node install.mjs`。卸载：`node install.mjs remove`，论文和修改记录不会删。
-
-第一次打开会先让你选数据放哪；让 AI 帮你装的，它会问你。不挑就用默认的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`）。一篇论文一个文件夹。首页最下面写着在哪，能直接打开，也能换地方，以前的论文会一起复制过去。
+要在沙箱外运行，是因为它得在你电脑上开一个网页，再把论文存进你选的文件夹。
 
 不想开对话，就直接打开首页：
 
 ```bash
 node trueink.mjs
 ```
+
+<details>
+<summary>装到了哪里，怎么更新、卸载、换地方</summary>
+
+- **装到哪里**：Claude Code 在 `~/.claude/skills/trueink`；Codex 和 DeepSeek Harness 共用 `~/.agents/skills/trueink-polish-paper`。名字里带 `polish-paper`，是因为新版 Codex 只给 AI 看技能的名字，不写清楚它不会自动用。
+- **更新**：下载新的盖上去，再运行一次 `node install.mjs`。
+- **卸载**：`node install.mjs remove`，论文和修改记录不会删。
+- **数据放哪**：第一次打开会让你选；让 AI 帮你装的，它会问你。不挑就用默认的 `.trueink`（Windows 是 `C:\Users\你的名字\.trueink`）。
+- **换地方**：首页最下面写着数据在哪，能直接打开，也能换。以前的论文会一起复制过去。
+
+</details>
 
 ## 能改哪些文件
 
@@ -54,17 +143,32 @@ node trueink.mjs
 | 老 Word `.doc`、WPS `.wps` | 新的 `.docx`。电脑上要有 Word、WPS 或 LibreOffice 帮忙转 |
 | LaTeX `.tex`，或整个项目的 `.zip`（Overleaf 能直接下载） | 同样的 `.tex` 或 `.zip`，公式、命令、引用不动 |
 | Markdown `.md`、纯文本 `.txt` | 同样的格式 |
-| PDF `.pdf` | 一份 Word 修改对照表：第几页、原句、改后。PDF 改不回去，照着改原稿 |
+| PDF `.pdf` | 一份 Word 修改对照表：第几页、原句、改后。照着改原稿 |
 
-只改一小段，就在首页点“粘一段文字”。
+只改一小段，就在首页点“粘一段文字”。Google 文档、腾讯文档、飞书，先下载成 Word。
 
-Google 文档、腾讯文档、飞书：先下载成 Word。
+<details>
+<summary>先拿自己的论文试试，看排版会不会乱</summary>
 
-## 用你自己的模型
+```bash
+node test/gates.mjs "你的论文.docx"
+node test/formats.mjs "你的论文.tex"   # 别的格式用这个
+```
 
-什么都不用配：默认就用你对话里那个 AI，页面上会写着是哪个模型改的。
+它把每一句都改一下，再检查排版、表格、图片、公式、脚注有没有被碰到。不会改你的文件。
 
-想分开也行，比如对话用 DeepSeek，润色用 Claude。在首页「润色用」里选一次就记住：
+</details>
+
+## 用哪个模型，论文会发给谁
+
+默认就用你对话里的那个 AI，什么都不用配。页面上写着是哪个模型改的。
+
+论文、修改记录和密钥都存在你自己的电脑上。改的时候，句子只发给你选的那一家模型，不经过我们。
+
+<details>
+<summary>想让润色单独用一个模型</summary>
+
+比如对话用 DeepSeek，润色用 Claude。在首页“润色用”里选一次就记住。
 
 | 选哪个 | 要准备什么 |
 |---|---|
@@ -74,26 +178,19 @@ Google 文档、腾讯文档、飞书：先下载成 Word。
 | Claude（密钥）、DeepSeek、GPT（密钥） | 填一次密钥。接口地址已经填好官方的，用中转的可以换成自己的；型号点一下能选常用的，也能直接打字 |
 | 其他模型 | 填接口地址、密钥、型号。Kimi、通义、智谱、本机的 Ollama 等兼容 OpenAI 的都行 |
 
-存之前会让它真的回答一句，答不上来就告诉你为什么，不会存。论文只会发给你选的那一家。密钥只存在你电脑上的 `settings.json` 里。
+存之前会让它真的回答一句，答不上来就告诉你为什么，不会存。密钥只存在你电脑上的 `settings.json` 里。
 
-## 先用自己的论文试一遍
-
-```bash
-node test/gates.mjs "你的论文.docx"
-node test/formats.mjs "你的论文.tex"   # 别的格式用这个
-```
-
-它把每一句都改一下，再检查排版、表格、图片、公式、脚注有没有被碰到。不会改你的文件。
+</details>
 
 ## 现在还做不到的
 
-- **扫描的 PDF 改不了。**它其实是一张张照片，程序读不到里面的字。有些 Overleaf 导出的中文 PDF 也读不出来，请直接放 LaTeX 源文件。
-- **排版要你自己调。**学校要求宋体小四、1.5 倍行距，它会提醒你核对，但不会替你改，要在 Word 里自己设。
-- **只改正文。**题目、各级标题、表格、图表名、参考文献和文本框里的字都不动。
-- **测不了 AI 率，也不保证能降多少。**它只能把像 AI 写的句子改得顺畅自然，数字以学校的平台为准。
-- **交之前自己再读一遍。**它会查数字、语气、否定词有没有被改掉，但不是每一种意思变化都查得出来。
+- **扫描的 PDF 改不了**。它其实是一张张照片，程序读不到里面的字。有些 Overleaf 导出的中文 PDF 也读不出来，请直接放 LaTeX 源文件。
+- **排版要你自己调**。学校要求宋体小四、1.5 倍行距，它会提醒你核对，但不会替你改，要在 Word 里自己设。
+- **只改正文**。题目、各级标题、表格、图表名、参考文献和文本框里的字都不动。
+- **测不了 AI 率，也不保证能降多少**。它只能把像 AI 写的句子改得顺畅自然，数字以学校的平台为准。
+- **交之前自己再读一遍**。它会查数字、语气、否定词有没有被改掉，但不是每一种意思变化都查得出来。
 
-接下来做什么，见 [ROADMAP.md](ROADMAP.md)。
+接下来做什么，见 [ROADMAP.md](ROADMAP.md)。想一起改代码，先读 [AGENTS.md](AGENTS.md)。
 
 ## 致谢
 
@@ -101,4 +198,4 @@ node test/formats.mjs "你的论文.tex"   # 别的格式用这个
 
 去 AI 腔的写法参考了 [aigc-reduce](https://github.com/xiaofenggan01/aigc-reduce)、[说人话](https://github.com/MrGeDiao/shuorenhua)、[humanizer](https://github.com/blader/humanizer)、[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（都是 MIT）。AI 常用词是用 [NLPCC 2025 Task 1](https://github.com/NLP2CT/NLPCC-2025-Task1) 公开的真人和 AI 摘要数出来的，英文的来自 [llm-excess-vocab](https://github.com/berenslab/llm-excess-vocab)（MIT）。
 
-MIT 协议。
+[MIT 协议](LICENSE)
