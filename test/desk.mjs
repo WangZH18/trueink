@@ -72,6 +72,10 @@ await step('存之前真的让模型回答一次：回答不了就不存，说�
   setMode('broke'); assert.match((await post('/api/settings', { id: 'custom', base, model: 'm-1' })).error, /余额/); setMode('ok'); assert.equal((await get('/api/settings')).models.find(m => m.id === 'custom').model, 'm-2');
   assert.match((await post('/api/settings', { id: 'custom', base: base.replace('/v1', '/oops'), key: 'sk-good', model: 'm-2' })).error, /地址/);
 });
+await step('常用的型号能直接点：每家两三个，默认的排第一；别的接口没有固定的', async () => {
+  const l = (await get('/api/settings')).models; for (const id of ['anthropic', 'deepseek', 'openai']) { const m = l.find(x => x.id === id); assert.ok(m.picks.length >= 2 && m.picks.length <= 3, id); assert.equal(m.picks[0], m.model); }
+  assert.deepEqual(l.find(x => x.id === 'custom').picks, []);
+});
 await step('DeepSeek、GPT 也看得到接口地址，能换成自己的；换了地址就要重新填密钥', async () => {
   const f = path.join(HOME, 'settings.json'), was = fs.readFileSync(f), l = (await get('/api/settings')).models; assert.equal(l.find(m => m.id === 'deepseek').base, 'https://api.deepseek.com'); assert.equal(l.find(m => m.id === 'openai').base, 'https://api.openai.com/v1');
   const r = await post('/api/settings', { id: 'deepseek', base, key: 'sk-good', model: 'm-1' }); assert.equal(r.model, 'm-1', r.error); assert.ok(!('response_format' in calls.at(-1).d), '不是官方地址，不带它不一定认的参数');

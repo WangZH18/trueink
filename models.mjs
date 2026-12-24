@@ -6,12 +6,13 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { findCli, cleanEnv, killTree } from './platform.mjs';
 
+// picks：首页上能直接点的常用型号，默认的排第一；各家出新的就在这里换
 export const MODELS = [
   { id: 'claude', name: 'Claude', cli: 'Claude Code' },
   { id: 'codex', name: 'GPT（Codex）', cli: 'Codex' },
-  { id: 'anthropic', name: 'Claude（密钥）', base: 'https://api.anthropic.com/v1', model: 'claude-opus-5-6', env: 'ANTHROPIC_API_KEY', native: true, moves: true }, // 和对话用的那个互不相干
-  { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-v4-pro', env: 'DEEPSEEK_API_KEY', json: true, moves: true },
-  { id: 'openai', name: 'GPT（密钥）', base: 'https://api.openai.com/v1', model: 'gpt-6.2-sol', env: 'OPENAI_API_KEY', json: true, moves: true },
+  { id: 'anthropic', name: 'Claude（密钥）', base: 'https://api.anthropic.com/v1', model: 'claude-opus-5-6', picks: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2'], env: 'ANTHROPIC_API_KEY', native: true, moves: true }, // 和对话用的那个互不相干
+  { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com', model: 'deepseek-v4-pro', picks: ['deepseek-v4-pro', 'deepseek-flash'], env: 'DEEPSEEK_API_KEY', json: true, moves: true },
+  { id: 'openai', name: 'GPT（密钥）', base: 'https://api.openai.com/v1', model: 'gpt-6.2-sol', picks: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra'], env: 'OPENAI_API_KEY', json: true, moves: true },
   { id: 'custom', name: '其他模型', base: '', model: '', custom: true, moves: true }, // 任何兼容 OpenAI 的接口：Kimi、通义、智谱、本机的 Ollama
 ];
 const CLIS = MODELS.filter(m => m.cli).map(m => m.id);
@@ -30,7 +31,7 @@ export function openModels(home) {
   const ready = id => { id = real(id); if (id === 'same') return false; const c = conf(id); return c.cli ? !!findCli(id) : c.custom ? !!(c.base && c.model) : !!c.key; };
   const why = id => { id = real(id); if (id === 'same') return '没找到你对话用的 Claude Code、Codex 或 DeepSeek Harness，换一个'; const c = conf(id); return c.cli ? `这台电脑上没找到 ${c.cli}，先装好并登录` : `先在首页填好${c.name}的密钥`; };
   const same = () => { const h = harness(); const d = h === DSH, ok = ready('same'); return { id: 'same', name: `和对话用的一样${h ? `（${d ? 'DeepSeek Harness' : def(h).cli}）` : ''}`, cli: true, ready: ok, why: d ? 'DeepSeek Harness 里存的密钥，这里读不到，要在这里填一次 DeepSeek 的密钥' : why('same'), need: ok ? '' : d ? '要填密钥' : '没找到', ...(d ? { via: 'deepseek' } : {}) }; };
-  const list = () => [same(), ...MODELS.map(m => { const c = conf(m.id); return { id: m.id, name: m.name, cli: !!m.cli, custom: !!m.custom, moves: !!m.moves, ready: ready(m.id), why: why(m.id), need: ready(m.id) ? '' : m.cli ? '没找到' : m.custom ? '要设置' : '要填密钥', hasKey: !!c.key, ...(m.cli ? {} : { model: c.model, ...(m.moves ? { base: c.base } : {}) }) }; })]; // 密钥不发给页面
+  const list = () => [same(), ...MODELS.map(m => { const c = conf(m.id); return { id: m.id, name: m.name, cli: !!m.cli, custom: !!m.custom, moves: !!m.moves, ready: ready(m.id), why: why(m.id), need: ready(m.id) ? '' : m.cli ? '没找到' : m.custom ? '要设置' : '要填密钥', hasKey: !!c.key, ...(m.cli ? {} : { model: c.model, picks: m.picks || [], ...(m.moves ? { base: c.base } : {}) }) }; })]; // 密钥不发给页面
   const using = () => { const u = read().use; return MODELS.some(m => m.id === u) ? u : 'same'; };
   const label = id => { const c = conf(real(id)); return c.cli || c.model; }; // 还没回答过，先写这个；回答里会带上真正的型号
   function address(v) {
