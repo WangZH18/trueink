@@ -21,6 +21,9 @@ const SKIP = ['不仅', '不但', '不断', '不同', '无论', '未来', '不�
 const SAME = [['只', '仅', 'only'], ['约', '大约', 'about', 'roughly', 'approximately'], ['可能', '有望', '潜在的', '或许', '也许', '大概', 'may', 'might', 'could', 'possibly', 'perhaps'], ['还需要', '尚需', '有待'], ['suggest', 'suggests'], ['appears', 'seems'], ['reduce', 'reduces'], ['increase', 'increases'], ['improve', 'improves'], ['cause', 'causes', 'caused'], ['prove', 'proves', 'proven']];
 const base = w => (SAME.find(g => g.includes(w)) || [w])[0];
 
+// “一定的联系”“一定程度上”是某种程度，算限制；“一定有关系”才是说死了
+const SOME = /一定(?=的(?!\s*(?:$|[，,。；;！!？?]))|程度|范围|条件|数量|比例|时间|时期|阶段|规模|水平|差异|差距|局限)|(?<=存在|(?<!所)有|起到|产生|带来|造成|受到|取得)一定(?![会能要是可得应将须需不])/g;
+
 function sentences(text) {
   // 缩写里的点（Fig. 3、et al.、e.g.）不是句号
   text = text.replace(/\b(Fig|Figs|Eq|Eqs|Sec|Tab|Ref|al|vs|cf|e\.g|i\.e|etc|Dr|No)\.(?=[\s,])/gi, '$1\u2024');
@@ -38,7 +41,9 @@ function alike(a, b) {
 }
 function find(kind, text) {
   let t = text.toLowerCase(); for (const s of SKIP) if (!WORDS[kind].includes(s)) t = t.replaceAll(s, '\u0000'.repeat(s.length));
-  const hit = [];
+  const hit = [], some = m => { if (kind === 'limit') hit.push(m); return '\u0000'.repeat(m.length); };
+  if (kind === 'strong') t = t.replaceAll('不一定', '\u0000'.repeat(3)); // 这是留余地，不是说死
+  if (kind === 'strong' || kind === 'limit') t = t.replace(SOME, some);
   for (const w of [...WORDS[kind]].sort((a, b) => b.length - a.length)) {
     const re = /[a-z]/.test(w) ? new RegExp(`\\b${w}\\b`, 'g') : new RegExp(w, 'g');
     t = t.replace(re, m => { hit.push(w); return '\u0000'.repeat(m.length); });

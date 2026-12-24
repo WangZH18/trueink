@@ -34,6 +34,16 @@ await step('改完自己再查一遍：还有这些词，就只拿那几句再�
   const [one] = await twice([{ id: '0-0', to: '本文分析助餐路线。' }], []); assert.equal(one.length, 1, '干净的就不再问');
   const [two, keep] = await twice([{ id: '0-0', to: '本文深入分析助餐路线。' }], [{ id: '0-0', to: '本文进一步分析、深入探讨助餐路线。' }, { id: '0-1', to: '乱改' }]); assert.equal(two.length, 2); assert.deepEqual(keep.map(x => x.to), ['本文深入分析助餐路线。'], '越改越像就不要');
 });
+await step('“一定的联系”是某种程度，不算加重语气；“一定有关系”照样拦', () => {
+  const note = (a, b) => judge(a, b).notes.join();
+  assert.equal(note('我发现这俩有关系。', '研究发现两者之间存在一定的联系。'), '');
+  for (const t of ['两者有一定关系。', '两者在一定程度上有关系。', '两者在一定条件下有关系。', '两者有关系，也有一定差异。', '两者有关系，也有一定影响。']) assert.ok(!/加重/.test(note('两者有关系。', t)), t);
+  assert.ok(!/“一定”/.test(note('该方法有效。', '该方法不一定有效。')), '不一定不是一定');
+  for (const t of ['两者一定有关系。', '两者一定存在联系。', '两者之间的关系是一定的。', '两者现在一定有关系。', '两者有关系，有一定会被发现的规律。']) assert.match(note('两者有关系。', t), /加重了：AI 加了“一定”/, t);
+  assert.match(note('温度影响产量。', '温度一定影响产量。'), /加重了/);
+  assert.match(note('两者有一定的关系。', '两者一定有关系。'), /加重了/); assert.match(note('两者一定有关系。', '两者有一定的关系。'), /减弱了/);
+  assert.match(note('两者存在一定的联系。', '两者存在联系。'), /限制漏了：你写的“一定”没了/);
+});
 await step('AI 自己加进来的这些词，拦下来问；原文就有的不算', () => { assert.match(judge('路线变短。', '此外，路线变短。').notes.join(), /套话是 AI 加的：“此外”/); assert.ok(!/套话/.test(judge('此外，路线变短了。', '此外，路线变短。').notes.join())); });
 await step('平常润色，提示词里没有这一套', async () => { const p = await run({ ai: false }); assert.ok(!/【/.test(p)); assert.ok(!/AI 率/.test(p)); });
 /* ---------- 问一句、改一句、改一段 ---------- */
