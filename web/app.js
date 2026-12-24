@@ -31,13 +31,15 @@ function check(r) {
     const x = [...a].filter(v => !b.has(v)), y = [...b].filter(v => !a.has(v)); return [!x.length && !y.length, [x.length && `文末缺 ${x.join('')}`, y.length && `文中没引用 ${y.join('')}`].filter(Boolean).join('，')];
   }
   if (r.kind === 'format') return LOCAL ? [null, '保持原来的样子，还不会自动改'] : [true, '下载时自动排好'];
-  if (r.kind === 'aigc') return [null, `以学校的检测报告为准，现在 ${kept()}% 是你的原话`];
+  if (r.kind === 'aigc') return [null, '这里测不了，也保证不了，以学校的检测报告为准'];
   return [null, '请自己核对'];
 }
 // 还有多少是你自己的字：AI 换进来的不算，你自己写的句子全算
+const same = (s, size) => { const k = s.o + '\n' + s.n; if (!own.has(k)) own.set(k, diff(s.o, s.n).reduce((c, [q, t]) => c + (q === 0 ? size(t) : 0), 0)); return own.get(k); };
+const own = new Map(); // 算过的记住
 function kept() {
   let mine = 0, total = 0; const size = t => (t.replace(/⟦\d+⟧/g, '').match(/[\p{L}\p{N}]/gu) || []).length;
-  for (const [, s] of list()) { const n = size(s.n); total += n; mine += s.n === s.o || s.why === '你自己写的' ? n : diff(s.o, s.n).reduce((c, [k, t]) => c + (k === 0 ? size(t) : 0), 0); }
+  for (const [, s] of list()) { const n = size(s.n); total += n; mine += s.n === s.o || s.why === '你自己写的' ? n : same(s, size); }
   return total ? Math.round(mine / total * 100) : 100;
 }
 
@@ -80,16 +82,23 @@ function table(a, clean) {
   for (let i = a; S.paras[i]?.cell?.id === id; i++) { const { row, col } = S.paras[i].cell; ((rows[row] ||= [])[col] ||= []).push(text(S.paras[i].s[0] || { o: '', n: '' }, S.paras[i], clean)); }
   return `<div class="tbl"><table>${rows.map(r => `<tr>${Array.from(r || [], c => `<td>${(c || []).join('<br>')}</td>`).join('')}</tr>`).join('')}</table></div>`;
 }
+// 长论文也不卡：一段一格，只重画变了的那几段
+const drawn = new WeakMap();
+function fill(el, now) {
+  const old = drawn.get(el); let n = 0; drawn.set(el, now);
+  if (old?.length === now.length) now.forEach((h, i) => { if (h !== old[i]) { el.children[i].innerHTML = h; n++; } }); else { el.innerHTML = now.map(h => `<div>${h}</div>`).join(''); n = 1; }
+  return n;
+}
 /* ---------- 侧边栏：改完的整篇 ---------- */
-let side = innerWidth >= 1000, seen = '';
+let side = innerWidth >= 1000;
 function preview(fresh) {
   document.body.classList.toggle('side', !!S && side); $('side').hidden = !side; $('peek').setAttribute('aria-pressed', side); if (!S || !side) return;
   const h = S.paras.map((p, a) => {
     if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a, true);
     if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录</p>';
     if (!p.s.some(s => s.n)) return ''; return `<p class="${p.type}">${p.s.map((s, b) => p.type === 'p' ? `<i data-p="${a}-${b}">${chips(esc(s.n), p)}</i>` : chips(esc(s.n), p)).join('')}</p>`;
-  }).join('');
-  if (h !== seen) { $('sheet').innerHTML = h; seen = h; if (fresh?.length < 4) fresh.forEach(k => glow($('sheet').querySelector(`[data-p="${k}"]`))); } if (fresh?.length < 4) reveal(fresh[0]);
+  });
+  if (fill($('sheet'), h)) { if (fresh?.length < 4) fresh.forEach(k => glow($('sheet').querySelector(`[data-p="${k}"]`))); } if (fresh?.length < 4) reveal(fresh[0]);
 }
 const glow = el => { if (!el) return; el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); };
 function reveal(k) { const el = side && $('sheet').querySelector(`[data-p="${k}"]`), r = $('roll'); if (el) r.scrollTo({ top: r.scrollTop + el.getBoundingClientRect().top - r.getBoundingClientRect().top - r.clientHeight / 3, behavior: 'smooth' }); }
@@ -101,7 +110,7 @@ async function copy() { // 公式、图复制不了，写成〔公式〕
 function draw(fresh) {
   $('start').hidden = !!S; $('work').hidden = !S; if (!S) return preview();
   const rel = new Set(list().filter(([k, s]) => s.ask && (!s.own || open === k)).map(([k, s]) => linked(k, s)?.[0]));
-  $('doc').innerHTML = S.paras.map((p, a) => {
+  fill($('doc'), S.paras.map((p, a) => {
     if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a);
     if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录（在 Word 里更新）</p>';
     if (p.type === 'blank' && !p.s.length) return '';
@@ -113,7 +122,7 @@ function draw(fresh) {
     }).join('');
     const t = !S.picking && p.type === 'p' && p.s.some(s => s.n !== s.o);
     return `<p class="${p.type}${t ? ' touched' : ''}">${inner}</p>${after}`;
-  }).join('');
+  }));
   const R = S.rules.map(r => [r, ...check(r)]), no = R.filter(r => r[1] === false).length, un = R.filter(r => r[1] === null).length;
   $('rules').hidden = S.picking || !R.length;
   $('rules').querySelector('summary').textContent = `${R.length} 条要求，${no ? no + ' 条还没符合' : un ? un + ' 条要你自己核对' : '都符合'} ▾`;
@@ -286,7 +295,7 @@ async function follow() { // AI 改好了，页面自己换上
 const boot = d => {
   $('draft').value = d?.draft ?? EXAMPLE.draft; $('req').value = d?.req ?? EXAMPLE.req; if (d?.some) $('some').checked = true; if (d?.S) { S = d.S; if (S.demo) each(s => { if (s.ask && EXAMPLE.asks[s.o]) s.ask = EXAMPLE.asks[s.o]; }); } tip(); draw();
 };
-if (LOCAL) { $('start').hidden = true; $('back').textContent = '全部论文'; $('more').onclick = () => S.run?.on ? call('stop') : run({ go: true, ...(!$('who').hidden && $('who').value ? { model: $('who').value } : {}) }); follow(); new MutationObserver(() => sync().catch(() => {})).observe($('doc'), { childList: true }); } else {
+if (LOCAL) { $('start').hidden = true; $('back').textContent = '回首页'; $('more').onclick = () => S.run?.on ? call('stop') : run({ go: true, ...(!$('who').hidden && $('who').value ? { model: $('who').value } : {}) }); follow(); new MutationObserver(() => sync().catch(() => {})).observe($('doc'), { childList: true, subtree: true }); } else {
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ S, draft: $('draft').value, req: $('req').value, some: $('some').checked }));
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);

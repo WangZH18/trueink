@@ -21,7 +21,7 @@ export function openModels(home) {
   const conf = id => { const m = def(id), s = read()[id] || {}; return { ...m, base: m.custom ? s.base || '' : m.base, model: s.model || m.model, key: s.key || (m.env && process.env[m.env]) || '' }; };
   const ready = id => { const c = conf(id); return c.cli ? !!findCli(id) : c.custom ? !!(c.base && c.model) : !!c.key; };
   const why = id => { const c = conf(id); return c.cli ? `这台电脑上没找到 ${c.cli}，先装好并登录` : `先在首页填好${c.name}的密钥`; };
-  const list = () => MODELS.map(m => { const c = conf(m.id); return { id: m.id, name: m.name, cli: !!m.cli, custom: !!m.custom, ready: ready(m.id), why: why(m.id), hasKey: !!c.key, ...(m.cli ? {} : { model: c.model, ...(m.custom ? { base: c.base } : {}) }) }; }); // 密钥不发给页面
+  const list = () => MODELS.map(m => { const c = conf(m.id); return { id: m.id, name: m.name, cli: !!m.cli, custom: !!m.custom, ready: ready(m.id), why: why(m.id), need: ready(m.id) ? '' : m.cli ? '没找到' : m.custom ? '要设置' : '要填密钥', hasKey: !!c.key, ...(m.cli ? {} : { model: c.model, ...(m.custom ? { base: c.base } : {}) }) }; }); // 密钥不发给页面
   const using = () => { const u = read().use; return MODELS.some(m => m.id === u) ? u : MODELS.find(m => ready(m.id))?.id || 'claude'; };
   function address(v) {
     let u; try { u = new URL(v); } catch { throw new Error('地址不对，要写成 https:// 开头的'); }
