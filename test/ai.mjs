@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { polish } from '../polish.mjs';
+import { readFileSync } from 'node:fs';
 const { scan, judge } = createRequire(import.meta.url)('../web/check.js');
 const step = async (name, f) => { try { await f(); console.log('✓ ' + name); } catch (e) { console.log(`✗ ${name}\n  ${e.message}`); process.exit(1); } };
 const para = (...l) => ({ type: 'p', things: [{ kind: '引用', label: '[1]' }, { kind: '公式' }], s: l.map(o => ({ o, n: o })) }), of = (...l) => { const m = scan([para(...l)]); return l.map((_, i) => (m.get('0-' + i) || []).join('、')); };
@@ -24,6 +25,7 @@ const run = async (more, list = ['近年来，随着技术的不断发展，助�
 await step('降 AI 率时，每句后面写着它哪里像 AI；没毛病的写明别动', async () => {
   const p = await run(); assert.match(p, /0-0\t.*【[^】]*套话[^】]*】/); assert.ok(!/0-1\t.*【/.test(p)); assert.match(p, /没有【】的/); assert.match(p, /不要只换同义词/); assert.match(p, /［此处补/); assert.match(p, /不编/); assert.match(p, /口语/);
 });
+await step('术语不许动；句首单吊着的“此外，”接进句子；这两条技能说明里也有', async () => { const p = await run(), skill = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8'); for (const t of [p, skill]) { assert.match(t, /专有名词[^\n]*一个字不改/); assert.match(t, /单吊着/); } });
 await step('你自己点出来的句子，按检测标红处理', async () => { const p = await run({ run: { todo: ['0-1'], read: true, red: true } }); assert.match(p, /0-1\t.*【[^】]*标红[^】]*】/); });
 await step('平常润色，提示词里没有这一套', async () => { const p = await run({ ai: false }); assert.ok(!/【/.test(p)); assert.ok(!/AI 率/.test(p)); });
 console.log('降 AI 率通过。');
