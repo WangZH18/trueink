@@ -127,7 +127,7 @@ const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/pn
 function serve() {
   const bodyOf = async (req, max) => { const l = []; let n = 0; for await (const c of req) { l.push(c); if ((n += c.length) > max) throw new Error('文件太大了'); } return JSON.parse(Buffer.concat(l).toString('utf8') || '{}'); };
   const page = (f, set) => fs.readFileSync(path.join(WEB, f), 'utf8').replace(/<link rel="stylesheet"[^>]*>\n?/, '').replace(/<script src="https:[^>]*><\/script>\n?/, '').replace(/<script src="(\w+\.js)"/g, '<script src="/web/$1"').replace('<script src="/web/check.js"', `<script>window.TRUEINK=${JSON.stringify(set)}</script>$&`); // 本机页面不连外网：去掉网页版用的字体和压缩库
-  const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type + (/text|json/.test(type) ? '; charset=utf-8' : ''), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(body); };
+  const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type + (/text|json/.test(type) ? '; charset=utf-8' : ''), ...(res.hasHeader('cache-control') ? {} : { 'cache-control': 'no-store' }), 'x-content-type-options': 'nosniff' }); res.end(body); };
   const json = (res, v, code = 200) => send(res, code, 'application/json', JSON.stringify(v));
   const ok = [`${HOST}:${PORT}`, `localhost:${PORT}`];
   const server = http.createServer(async (req, res) => {
@@ -141,13 +141,13 @@ function serve() {
         if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME });
         if (seg[1] === 'projects') {
           if (!POST) return json(res, projects());
-          const d = await bodyOf(req, 2.8e8), id = d.model || models.using(), name = path.basename(String(d.name || '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_'); if (!name) throw new Error('先选一篇论文'); formatOf(name); if (!models.ready(id)) throw new Error(models.why(id));
-          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; const r = create({ buf: Buffer.from(String(d.data || ''), 'base64'), name, req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id });
+          const d = await bodyOf(req, 2.8e8), id = d.model || models.using(), pasted = typeof d.text === 'string', text = pasted ? d.text.trim() : ''; if (pasted && !text) throw new Error('先粘一段文字'); const name = pasted ? '粘贴的文字.txt' : path.basename(String(d.name || '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_'); if (!name) throw new Error('先选一篇论文'); formatOf(name); if (!models.ready(id)) throw new Error(models.why(id));
+          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
           if (!d.some) startRun(r.job); return json(res, { job: r.job });
         }
         const job = seg[1], s = fresh(job, load(job));
         if (!seg[2]) return json(res, +u.searchParams.get('rev') === s.rev ? { rev: s.rev } : s);
-        if (seg[2] === 'media') { const [fmt, doc] = original(job, s), m = fmt.media?.(doc, seg[3]), t = m && TYPE[path.extname(m.name).toLowerCase()]; return t ? send(res, 200, t, m.data) : send(res, 404, 'text/plain', ''); }
+        if (seg[2] === 'media') { const [fmt, doc] = original(job, s), m = fmt.media?.(doc, seg[3]), t = m && TYPE[path.extname(m.name).toLowerCase()]; if (t) res.setHeader('cache-control', 'private, max-age=3600'); return t ? send(res, 200, t, m.data) : send(res, 404, 'text/plain', ''); }
         if (seg[2] === 'file') { if (!s.outs?.includes(seg[3])) throw new Error('没有这个文件'); const b = fs.readFileSync(path.join(path.dirname(s.file), seg[3])); res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="trueink${path.extname(seg[3])}"; filename*=UTF-8''${encodeURIComponent(seg[3]).replace(/'/g, '%27')}`, 'cache-control': 'no-store' }); return res.end(b); }
         if (!POST) return json(res, { error: '不支持' }, 405);
         if (seg[2] === 'state') {

@@ -53,7 +53,7 @@ function chips(html, p) {
   });
 }
 const show = (a, b, p) => chips(diff(a, b).map(([k, t]) => k === 0 ? esc(t) : k < 0 ? `<del>${esc(t)}</del>` : `<ins>${esc(t)}</ins>`).join(''), p);
-const text = (s, p) => !see || s.n === s.o ? chips(esc(s.n), p) : show(s.o, s.n, p);
+const text = (s, p, clean) => clean || !see || s.n === s.o ? chips(esc(s.n), p) : show(s.o, s.n, p);
 // 这个问题牵涉到的另一句：直接摆在问题里，点一下跳过去
 function linked(k, s) { const r = s.ask?.ref; return r && r.length > 5 ? list().find(([q, t]) => q !== k && t.o.includes(r)) : null; }
 function other(k, s) {
@@ -75,13 +75,31 @@ function card(k, s, p) {
   h += `<div class="row">${s.n !== s.o ? `<button class="plain" data-undo="${k}">改回原句</button>` : ''}${sample || LOCAL ? `<button class="plain" data-write="${k}">自己写</button>` : ''}${s.ask ? `<button class="plain" data-again="${k}">重新选</button>` : ''}<button class="plain" data-close="1">收起</button></div>`;
   return `<div class="card">${h}</div>`;
 }
-function table(a) {
+function table(a, clean) {
   const id = S.paras[a].cell.id, rows = [];
-  for (let i = a; S.paras[i]?.cell?.id === id; i++) { const { row, col } = S.paras[i].cell; ((rows[row] ||= [])[col] ||= []).push(text(S.paras[i].s[0] || { o: '', n: '' }, S.paras[i])); }
+  for (let i = a; S.paras[i]?.cell?.id === id; i++) { const { row, col } = S.paras[i].cell; ((rows[row] ||= [])[col] ||= []).push(text(S.paras[i].s[0] || { o: '', n: '' }, S.paras[i], clean)); }
   return `<div class="tbl"><table>${rows.map(r => `<tr>${Array.from(r || [], c => `<td>${(c || []).join('<br>')}</td>`).join('')}</tr>`).join('')}</table></div>`;
 }
+/* ---------- 侧边栏：改完的整篇 ---------- */
+let side = innerWidth >= 1000, seen = '';
+function preview(fresh) {
+  document.body.classList.toggle('side', !!S && side); $('side').hidden = !side; $('peek').setAttribute('aria-pressed', side); if (!S || !side) return;
+  const h = S.paras.map((p, a) => {
+    if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a, true);
+    if (p.type === 'fixed') return a && S.paras[a - 1].type === 'fixed' ? '' : '<p class="note">目录</p>';
+    if (!p.s.some(s => s.n)) return ''; return `<p class="${p.type}">${p.s.map((s, b) => p.type === 'p' ? `<i data-p="${a}-${b}">${chips(esc(s.n), p)}</i>` : chips(esc(s.n), p)).join('')}</p>`;
+  }).join('');
+  if (h !== seen) { $('sheet').innerHTML = h; seen = h; if (fresh?.length < 4) fresh.forEach(k => glow($('sheet').querySelector(`[data-p="${k}"]`))); } if (fresh?.length < 4) reveal(fresh[0]);
+}
+const glow = el => { if (!el) return; el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); };
+function reveal(k) { const el = side && $('sheet').querySelector(`[data-p="${k}"]`), r = $('roll'); if (el) r.scrollTo({ top: r.scrollTop + el.getBoundingClientRect().top - r.getBoundingClientRect().top - r.clientHeight / 3, behavior: 'smooth' }); }
+async function copy() { // 公式、图复制不了，写成〔公式〕
+  const t = S.paras.map(p => p.s.map(s => s.n).join('').replace(/⟦(\d+)⟧/g, (m, i) => { const x = p.things?.[i - 1]; return !x ? m : x.kind === '引用' ? x.label : /换行|制表符/.test(x.kind) ? ' ' : `〔${x.kind}〕`; })).filter(Boolean).join('\n'); let ok = true;
+  try { await navigator.clipboard.writeText(t); } catch { const e = document.createElement('textarea'); e.value = t; document.body.append(e); e.select(); ok = document.execCommand('copy'); e.remove(); }
+  $('copy').textContent = ok ? '已复制' : '没复制成'; setTimeout(() => { $('copy').textContent = '复制全文'; }, 1500);
+}
 function draw(fresh) {
-  $('start').hidden = !!S; $('work').hidden = !S; if (!S) return;
+  $('start').hidden = !!S; $('work').hidden = !S; if (!S) return preview();
   const rel = new Set(list().filter(([k, s]) => s.ask && (!s.own || open === k)).map(([k, s]) => linked(k, s)?.[0]));
   $('doc').innerHTML = S.paras.map((p, a) => {
     if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a);
@@ -101,7 +119,7 @@ function draw(fresh) {
   $('rules').querySelector('summary').textContent = `${R.length} 条要求，${no ? no + ' 条还没符合' : un ? un + ' 条要你自己核对' : '都符合'} ▾`;
   $('rules').querySelector('ul').innerHTML = R.map(([r, ok, t]) => `<li class="${ok === false ? 'no' : ''}">${ok ? '✓' : ok === false ? '✗' : '·'} ${esc(r.text)}${t ? `<span style="color:var(--soft)">　${esc(t)}</span>` : ''}</li>`).join('');
   $('note').hidden = !S.note; $('note').firstChild.textContent = S.note || '';
-  bar();
+  preview(fresh); bar();
 }
 function bar() {
   const R = S.run, left = LOCAL && R && !R.on && R.todo.length, late = LOCAL && S.waiting && !R && Date.now() - S.at > 3e5; // 对话里的 AI 五分钟没动静，就让用户在这里改
@@ -212,10 +230,13 @@ async function save(tracked) {
 $('run').onclick = () => start();
 $('back').onclick = () => { if (LOCAL) return void (location.href = '/'); S = null; open = pending = null; draw(); tip(); scrollTo(0, 0); };
 $('note').lastChild.onclick = () => { S.note = ''; $('note').hidden = true; if (LOCAL) call('noted').catch(() => {}); };
+$('peek').onclick = $('shut').onclick = () => { side = !side; preview(); };
+$('copy').onclick = copy;
+$('sheet').onclick = e => { const k = e.target.closest('[data-p]')?.dataset.p; if (!k) return; if (innerWidth < 1000) { side = false; preview(); } const el = $('doc').querySelector(`.s[data-k="${k}"]`); glow(el); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 $('see').onclick = () => { see = !see; draw(); };
 $('track').onclick = () => save(true);
 $('next').onclick = () => S.picking ? runPicked() : asks().length ? goNext() : save(false);
-const tap = k => { const s = get(k); if (S.picking) { s.mark = !s.mark; draw(); } else if (!(s.ask && !s.own)) { open = open === k ? null : k; pending = null; draw(); } };
+const tap = k => { const s = get(k); if (S.picking) { s.mark = !s.mark; draw(); } else if (!(s.ask && !s.own)) { open = open === k ? null : k; pending = null; draw(); reveal(k); } };
 $('doc').addEventListener('click', e => {
   const b = e.target.closest('button'), d = b?.dataset, sp = e.target.closest('.s'); if (!b) { if (sp && !busy) tap(sp.dataset.k); return; }
   if (d.jump) { const el = $('doc').querySelector(`.s[data-k="${d.jump}"]`); if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }

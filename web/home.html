@@ -18,16 +18,19 @@ button.plain{border:0;background:none;padding:6px 8px;color:var(--soft)}button.p
 button:disabled{opacity:.45;cursor:default}
 select,input[type=text],input[type=password]{min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
-#box{border:1px solid var(--line);border-radius:12px}
 #box.over{border-color:var(--ink);background:var(--fill)}
-.pick{display:block;padding:26px 22px;cursor:pointer;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.pick span{color:var(--soft)}.pick:hover span{color:var(--ink)}.pick.has{font-weight:500}.pick.has span{color:var(--ink)}
-.file{position:absolute;opacity:0;width:1px;height:1px}.file:focus-visible+span{outline:2px solid var(--red);outline-offset:4px}
-textarea{display:block;width:100%;min-height:92px;padding:16px 22px 4px;border:0;background:none;resize:none;field-sizing:content;max-height:300px}
-textarea:focus-visible{outline:0}#box:has(textarea:focus-visible){border-color:var(--soft)}
+.lab{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;margin:0 0 6px;font-weight:500}.lab+div{margin-bottom:20px}
+.box{border:1px solid var(--line);border-radius:12px}.box:has(textarea:focus-visible){border-color:var(--soft)}
+.tabs{display:flex;gap:4px}.tabs button{border:0;padding:6px 12px;font-weight:400;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:500}
+.pick{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:30px 22px;cursor:pointer;overflow-wrap:anywhere}
+.pick span{padding:8px 18px;border:1px solid var(--line);border-radius:8px}.pick:hover span{border-color:var(--soft)}.pick small{font-size:15px;color:var(--soft)}.pick.has small{font-size:16px;font-weight:500;color:var(--ink);order:-1;flex:1 1 200px}
+.file{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-visible+span{outline:2px solid var(--red);outline-offset:4px}
+textarea{display:block;width:100%;min-height:104px;padding:16px 22px;border:0;background:none;resize:none;field-sizing:content;max-height:300px}
+textarea:focus-visible{outline:0}
 textarea::placeholder{color:var(--soft);opacity:1}
-.foot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 14px 14px}
-.foot .link{color:var(--soft);cursor:pointer;padding:9px 8px;overflow-wrap:anywhere}.foot .link:hover{color:var(--ink)}
+.link{color:var(--soft);font-weight:400;cursor:pointer;padding:9px 0;overflow-wrap:anywhere;text-align:right}.link:hover{color:var(--ink)}.link span{text-decoration:underline;text-underline-offset:4px}
+#draft{min-height:150px}
 .go{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:18px}
 .go label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}.go input{accent-color:var(--ink);width:18px;height:18px;margin:0}
 .grow{flex:1}
@@ -46,9 +49,11 @@ h2{font-size:16px;font-weight:500;color:var(--soft);margin:44px 0 6px}
 <div class="brand">TrueInk</div>
 <h1>论文润色，只动该动的地方</h1>
 <form id="new">
-<div id="box"><label class="pick" id="pick"><input class="file" type="file" id="paper"><span>选一篇论文，或者拖进来</span></label>
-<textarea id="req" aria-label="学校要求，或你想怎么改" placeholder="学校要求，或你想怎么改（可以不写）"></textarea>
-<div class="foot"><label class="link"><input class="file" type="file" id="rule"><span>选要求文件</span></label></div></div>
+<div class="lab"><span>要润色的内容</span><div class="tabs"><button type="button" id="byFile" aria-pressed="true">选文档</button><button type="button" id="byText" aria-pressed="false">粘一段文字</button></div></div>
+<div class="box" id="box"><label class="pick" id="pick"><input class="file" type="file" id="paper"><span>选文档</span><small>或者拖进来。Word、WPS、LaTeX、Markdown、纯文本、PDF</small></label>
+<textarea id="draft" aria-label="要润色的文字" placeholder="把要润色的那段粘到这里" hidden></textarea></div>
+<div class="lab"><label for="req">要求（可以不写）</label><label class="link"><input class="file" type="file" id="rule"><span>选要求文件</span></label></div>
+<div class="box"><textarea id="req" placeholder="粘学校的要求，或者写你想怎么改。比如：不用第一人称，口语改成书面语"></textarea></div>
 <div class="go"><label><input type="checkbox" id="some">只改几句，我自己点</label><span class="grow"></span><select id="model" aria-label="用哪个模型"></select><button type="button" class="plain" id="edit" hidden>设置</button><button class="main" id="start">开始</button></div>
 <div id="set" hidden></div>
 <p id="tip" role="status"></p>
@@ -64,13 +69,15 @@ const b64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload 
 
 /* ---------- 新建 ---------- */
 const known = f => cfg.exts.includes((f.name.match(/\.[^.]+$/) || [''])[0].toLowerCase());
-function takePaper(f) { if (!f) return; if (!known(f)) return say(`还不认这种文件。现在能改的：${cfg.exts.join('、')}`); say(); paper = f; $('pick').classList.add('has'); $('pick').querySelector('span').textContent = f.name; }
+function takePaper(f) { if (!f) return; if (!known(f)) return say(`还不认这种文件。现在能改的：${cfg.exts.join('、')}`); say(); paper = f; $('pick').classList.add('has'); $('pick').querySelector('span').textContent = '换一篇'; $('pick').querySelector('small').textContent = f.name; way(false); }
+let byText = false; const way = t => { byText = t; $('pick').hidden = t; $('draft').hidden = !t; $('byFile').setAttribute('aria-pressed', !t); $('byText').setAttribute('aria-pressed', t); };
+$('byFile').onclick = () => way(false); $('byText').onclick = () => { way(true); $('draft').focus(); };
 $('paper').onchange = e => { takePaper(e.target.files[0]); e.target.value = ''; };
 $('rule').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (!known(f) && !/\.(txt|md)$/i.test(f.name)) return say('还不认这种文件，可以把要求粘到上面'); say(); rule = f; $('rule').nextElementSibling.textContent = f.name; };
 for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { e.preventDefault(); $('box').classList.toggle('over', t === 'dragover'); if (t === 'drop') takePaper(e.dataTransfer.files[0]); });
 $('new').onsubmit = e => { e.preventDefault(); if (busy) return; tried(async () => {
-  if (!paper) throw new Error('先选一篇论文'); const m = cur(); if (!m.ready) { form(true); throw new Error(m.why); }
-  busy = true; $('start').disabled = true; try { const r = await call('projects', { name: paper.name, data: await b64(paper), req: $('req').value, model: m.id, some: $('some').checked, ...(rule ? { reqName: rule.name, reqData: await b64(rule) } : {}) }); location.href = '/' + r.job; } finally { busy = false; $('start').disabled = false; }
+  if (byText ? !$('draft').value.trim() : !paper) throw new Error(byText ? '先粘一段文字' : '先选一篇文档'); const m = cur(); if (!m.ready) { form(true); throw new Error(m.why); }
+  busy = true; $('start').disabled = true; try { const r = await call('projects', { ...(byText ? { text: $('draft').value } : { name: paper.name, data: await b64(paper) }), req: $('req').value, model: m.id, some: $('some').checked, ...(rule ? { reqName: rule.name, reqData: await b64(rule) } : {}) }); location.href = '/' + r.job; } finally { busy = false; $('start').disabled = false; }
 }); };
 
 /* ---------- 模型 ---------- */
