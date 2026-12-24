@@ -10,6 +10,8 @@ const WORDS = {
 };
 // AI 爱加的套话：原文没有、改完却冒出来的，也要问一声
 const CLICHE = ['值得注意的是', '综上所述', '总而言之', '由此可见', '众所周知', '不可忽视', '至关重要', '具有重要意义', '具有重要的现实意义', '具有重要的理论意义', '具有一定的参考价值', '提供了有力支撑', '提供了新思路', '提供了新的思路', '深入探讨', '全面分析', '日益凸显', '日益重要', '赋能', 'it is worth noting', 'plays a crucial role', 'delve into'];
+// AI 改着改着冒出来的口语，论文里不该有
+const SPOKEN = ['说白了', '说实话', '老实说', '坦白讲', '讲真', '说到底', '怎么说呢', '搞定', '搞不定', '搞不好', '踩坑', '翻车', '离谱', '拉满', '压根', '十有八九', '这事儿'];
 const SKIP = ['不仅', '不但', '不断', '不同', '无论', '未来', '不过', '不少', '不错', '不只', '节约', '条约', '约束', '约定', '只要', '只有', '合约', '预约', '第一定', 'no.'];
 
 // 换个同义词不算改了意思
@@ -61,12 +63,35 @@ function judge(a, b) {
   const c = added('cause'); if (c.length && !find('cause', a).length) { notes.push(`因果是 AI 加的：你没说过${q(c)}，请核对`); newW.push(...c); }
   const z = CLICHE.filter(w => b.toLowerCase().includes(w) && !a.toLowerCase().includes(w)).filter((w, i, all) => !all.some(v => v !== w && v.includes(w)));
   if (z.length) { notes.push(`套话是 AI 加的：${q(z)}，请核对`); newW.push(...z); }
+  const sp = SPOKEN.filter(w => b.includes(w) && !a.includes(w)); if (sp.length) { notes.push(`口语是 AI 加的：${q(sp)}，请核对`); newW.push(...sp); }
   const x = find('not', a), y = find('not', b);
   if (x.length > y.length) { notes.push(`否定漏了：你写的${q(minus(x, y).length ? minus(x, y) : x)}没了，请核对`); oldW.push(...x); } else if (y.length > x.length) { notes.push(`否定是 AI 加的：多了${q(minus(y, x).length ? minus(y, x) : y)}，请核对`); newW.push(...y); }
   const t = lost('turn'), so = minus(find('so', b), find('so', a));
   if (t.length && !find('turn', b).length) { notes.push(so.length ? `转折被改成了因果：你写的${q(t)}没了，AI 加了${q(so)}，请核对` : `转折漏了：你写的${q(t)}没了，请核对`); oldW.push(...t); newW.push(...so); }
   const r = minus(cites(a), cites(b)); if (r.length) { notes.push(`引用漏了：你写的 ${r.join('、')} 没了，请补上`); oldW.push(...r); }
   return { notes, oldW, newW };
+}
+
+// 哪些句子像 AI 写的，为什么。只认常见的写法，不是检测，也算不出分数。写法整理自 aigc-reduce、shuorenhua、humanizer（都是 MIT）
+const TELLS = [
+  ['套话', /^(?:近年来|众所周知|综上(?:所述)?[，,]|总而言之|总的来说|总体而言|由此可见|不可否认|随着[^，,。]{2,30}(?:发展|进步|普及|推进|深入|到来)|在[^，,。]{2,24}(?:的背景下|时代)[，,])|值得(?:注意|一提)的是|需要(?:指出|强调|说明)的是|^(?:Moreover|Furthermore|Additionally|In conclusion|In summary|Overall),|it is (?:worth noting|important to note)|in recent years|with the rapid (?:development|advancement)/i],
+  ['空话', /具有(?:着)?(?:十分|非常|极其)?(?:重要|重大|深远|显著|一定)的?[^，,。]{0,14}(?:意义|价值|作用|影响)|具有(?:广阔|广泛|良好)的?[^，,。]{0,8}前景|发挥(?:着|了)?[^，,。]{0,8}(?:重要|关键|核心|不可或缺|不可替代)[^，,。]{0,4}作用|奠定了?[^，,。]{0,10}基础|提供了?[^，,。]{0,10}(?:有力|重要|新|有益)的?[^，,。]{0,4}(?:支撑|支持|思路|参考|借鉴|保障|依据)|取得了?[^，,。]{0,4}(?:显著|丰硕|长足)[^，,。]{0,4}(?:成效|成果|进展|进步)|(?:受到|引起)了?[^，,。]{0,8}广泛关注|至关重要|举足轻重|不可忽视|不可或缺|深远影响|日益(?:凸显|重要|突出)|play(?:s|ed)? an? (?:crucial|pivotal|vital|key|important|significant) role|(?:attracted|garnered|received) (?:significant|widespread|considerable|increasing|growing) attention|of (?:great|paramount) (?:importance|significance)/i],
+  ['大词', /赋能|助力|抓手|闭环|全方位|多维度|全链路|底层逻辑|深度融合|高度契合|无缝衔接|有机(?:结合|融合|统一)|协同增效|提质增效|高质量发展|\b(?:delv(?:e|es|ing)|showcas(?:e|es|ing)|underscor(?:e|es|ing)|intricate|tapestry|multifaceted|pivotal|seamless(?:ly)?|meticulous(?:ly)?)\b/i],
+  ['排着说', /首先.+(?:其次|再次|最后)|其次.+最后|不仅.+(?:而且|更是|还能).+(?:更|甚至)|一方面.+另一方面.+(?:总|综)|\bnot only\b.+\bbut also\b/i],
+  ['连着推', /(?:从而|进而|由此|以此).+(?:从而|进而|由此|以此)/],
+];
+const NOBODY = /(?<!本|该|此项?|我们的)(?:相关|大量|众多|诸多|已有|现有)?研究(?:均|都|已|普遍)?(?:表明|指出|发现|显示|证实|认为)|(?:学界|业界|专家|学者们?)(?:普遍)?(?:认为|指出)|据统计|(?:studies|research) (?:have |has )?(?:shown?|suggests?|indicates?|found)/i;
+const memo = new Map();
+function tells(t, cited) {
+  const key = (cited ? '1' : '0') + t; let r = memo.get(key); if (r) return r; r = TELLS.filter(([, re]) => re.test(t)).map(x => x[0]);
+  if (!cited && NOBODY.test(t) && !cites(t).length) r.push('没写出处'); memo.set(key, r); return r;
+}
+// 整篇过一遍：编号 → 像在哪。now 为真就看改完的句子
+function scan(paras, now) {
+  const out = new Map(); paras.forEach((p, a) => { if (p.type !== 'p') return;
+    const l = p.s.map(s => now ? s.n : s.o), steps = l.map((t, b) => /^(?:首先|其次|再次|最后|第[一二三四]|First(?:ly)?|Second(?:ly)?|Finally)[，,]/.test(t) ? b : -1).filter(b => b >= 0);
+    l.forEach((t, b) => { const r = [...tells(t, (t.match(/⟦\d+⟧/g) || []).some(m => p.things?.[m.slice(1, -1) - 1]?.kind === '引用'))]; if (steps.length > 1 && steps.includes(b) && !r.includes('排着说')) r.push('排着说'); if (r.length) out.set(a + '-' + b, r); });
+  }); return out;
 }
 
 function compare(before, after) {
@@ -87,4 +112,4 @@ function compare(before, after) {
   }
   return { L, R, groups };
 }
-if (typeof module !== 'undefined') module.exports = { compare, sentences, judge };
+if (typeof module !== 'undefined') module.exports = { compare, sentences, judge, scan };

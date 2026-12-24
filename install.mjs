@@ -3,11 +3,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), home = os.homedir(), gone = process.argv[2] === 'remove', at = process.argv.indexOf('--data');
 if (at > 0) {
   const d = process.argv[at + 1]; if (!d) { console.error('--data 后面要写一个文件夹'); process.exit(1); }
-  fs.mkdirSync(path.resolve(d), { recursive: true }); fs.writeFileSync(path.join(HERE, 'data-home.txt'), path.resolve(d) + '\n'); console.log(`数据放在 ${path.resolve(d)}`);
+  const note = path.join(HERE, 'data-home.txt'), to = path.resolve(d); let from = path.join(home, '.trueink'); try { from = fs.readFileSync(note, 'utf8').trim() || from; } catch { /* 没换过 */ }
+  spawnSync(process.execPath, [path.join(HERE, 'trueink.mjs'), 'stop']); fs.mkdirSync(to, { recursive: true }); let moved = 0; // 以前的论文一起带过去，已有的不盖，旧的不删
+  const rel = path.relative(from, to); if ((rel.startsWith('..') || path.isAbsolute(rel)) && fs.existsSync(from)) for (const f of fs.readdirSync(from)) if (f !== 'server.log' && !fs.existsSync(path.join(to, f))) { fs.cpSync(path.join(from, f), path.join(to, f), { recursive: true }); moved++; }
+  fs.writeFileSync(note, to + '\n'); console.log(`数据放在 ${to}`); if (moved) console.log(`以前的已经复制过去。旧的还在 ${from}，确认没问题再自己删`);
 }
 const text = fs.readFileSync(path.join(HERE, 'SKILL.md'), 'utf8').replace(/^(---\r?\n[\s\S]*?\r?\n---\r?\n)/, (m) => `${m}\n> 程序文件夹 \`$TI\`：\`${HERE}\`\n`);
 for (const [who, base] of [['Codex', '.agents'], ['Claude Code', '.claude']]) {

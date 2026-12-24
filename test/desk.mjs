@@ -20,7 +20,16 @@ const cliFake = kind => { const f = path.join(tmp, kind + '.cjs'); fs.writeFileS
 const a = process.argv.slice(2); if (a.includes('--help')) { console.log('--safe-mode --ephemeral --skip-git-repo-check --sandbox --output-last-message'); process.exit(0); }
 let p = ''; process.stdin.on('data', d => p += d).on('end', () => { fs.appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ kind: '${kind}', a, nested: !!(process.env.CLAUDECODE || process.env.CODEX_SANDBOX), cwd: process.cwd() }) + '\\n');
   const m = fs.readFileSync(${JSON.stringify(mode)}, 'utf8'); if (m === 'login') { console.error('Not logged in. Please run /login'); process.exit(1); } if (m === 'hang') return setTimeout(() => {}, 60000);
-  const r = reply(p); if ('${kind}' === 'claude') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: r })); else fs.writeFileSync(a[a.indexOf('-o') + 1], r); });`); return f; };
+  const r = reply(p); if ('${kind}' === 'claude') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: r, modelUsage: { 'claude-haiku-5-5': { outputTokens: 3 }, 'claude-opus-5-6': { outputTokens: 900 } } })); else { console.error('OpenAI Codex\\n--------\\nmodel: gpt-6.2-sol\\n--------'); fs.writeFileSync(a[a.indexOf('-o') + 1], r); } });`); return f; };
+// 假的 Claude 接口：和 OpenAI 的写法不一样
+const native = http.createServer(async (q, r) => {
+  const l = []; for await (const c of q) l.push(c); const d = l.length ? JSON.parse(Buffer.concat(l)) : null; nat.push({ url: q.url, h: q.headers, d });
+  if (q.headers['x-api-key'] !== 'sk-ant-good') { r.writeHead(401); return r.end('{}'); }
+  if (q.url.startsWith('/v1/models')) return r.end(JSON.stringify({ data: [{ id: 'claude-opus-5-6' }, { id: 'claude-sonnet-5-6' }] }));
+  r.writeHead(200, { 'content-type': 'text/event-stream' }); const ev = o => r.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`); ev({ type: 'message_start', message: { model: 'claude-opus-5-6' } });
+  if (fs.readFileSync(mode, 'utf8') === 'refuse') { ev({ type: 'message_delta', delta: { stop_reason: 'refusal' } }); return r.end(); }
+  const t = reply(d.messages[0].content); ev({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '别混进来' } }); for (let i = 0; i < t.length; i += 9) ev({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: t.slice(i, i + 9) } }); ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } }); r.end();
+}).listen(0, '127.0.0.1'), nat = []; await new Promise(r => native.once('listening', r)); const nbase = `http://127.0.0.1:${native.address().port}/v1`;
 const calls = []; const { reply } = new Function(brain + 'return { reply }')();
 const api = http.createServer(async (q, r) => {
   let b = ''; for await (const c of q) b += c; const key = q.headers.authorization, d = b ? JSON.parse(b) : null; calls.push({ url: q.url, key, d });
@@ -31,7 +40,8 @@ const api = http.createServer(async (q, r) => {
   for (let i = 0; i < t.length; i += 7) r.write('data: ' + JSON.stringify({ choices: [{ delta: { content: t.slice(i, i + 7) } }] }) + '\n\n'); r.end('data: [DONE]\n\n');
 }).listen(0, '127.0.0.1'); await new Promise(r => api.once('listening', r)); const base = `http://127.0.0.1:${api.address().port}/v1`;
 const env = { ...process.env, TRUEINK_HOME: HOME, TRUEINK_PORT: String(PORT), TRUEINK_NO_BROWSER: '1', TRUEINK_CLAUDE: cliFake('claude'), TRUEINK_CODEX: cliFake('codex'), CLAUDECODE: '1', CODEX_SANDBOX: 'x' };
-for (const k of ['DEEPSEEK_API_KEY', 'OPENAI_API_KEY']) delete env[k];
+for (const k of ['DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_THREAD_ID']) delete env[k];
+delete env.CODEX_SANDBOX; // 当作在 Claude Code 的对话里
 // 用 spawnSync 会卡住同进程里的假接口，但命令行只开服务、不等模型，所以没事
 const cli = (...a) => execFileSync(process.execPath, [path.join(APP, 'trueink.mjs'), ...a], { env, encoding: 'utf8' });
 const step = async (name, f) => { try { await f(); console.log('✓ ' + name); } catch (e) { console.log(`✗ ${name}\n  ${e.stack}`); try { cli('stop'); } catch {} process.exit(1); } };
@@ -78,11 +88,34 @@ await step('读不全的文件，页面上说一次', async () => { const r = aw
 await step('删了先进回收站，能找回；彻底删除只认回收站里的', async () => { assert.ok((await post(`/api/${a}/purge`)).error); await post(`/api/${a}/trash`); let p = await get('/api/projects'); assert.ok(!p.list.some(x => x.job === a)); assert.equal(p.trash[0].job, a); await post(`/api/${a}/restore`); assert.ok((await get('/api/projects')).list.some(x => x.job === a)); await post(`/api/${a}/trash`); await post(`/api/${a}/purge`); assert.ok(!fs.existsSync(path.join(HOME, a))); });
 await step('在对话里一句话：指定模型就由页面自己改', async () => { const f = path.join(tmp, '小王.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--with', 'claude'); const j = o.match(/任务号 (\S+)/)[1]; assert.match((await settled(j)).paras[3].s[0].n, /^目前/); assert.throws(() => execFileSync(process.execPath, [path.join(APP, 'trueink.mjs'), 'open', f, '--with', 'deepseek'], { env, encoding: 'utf8', stdio: 'pipe' }), /密钥/); });
 await step('别的网站不能新建、不能改设置；坏文件说人话', async () => { for (const p of ['/api/projects', '/api/settings', `/api/projects`]) assert.equal((await fetch(url + p, { method: 'POST', headers: { origin: 'http://evil.example' }, body: '{}' })).status, 403); assert.match((await post('/api/projects', { name: 'x.xyz', data })).error, /还不认/); assert.ok((await post('/api/projects', { name: 'x.docx', data: 'AAAA' })).error); assert.equal((await get('/api/projects')).list.filter(x => x.name === 'x.docx').length, 0); });
-cli('stop'); api.close(); api.closeAllConnections?.();
+const conf = () => JSON.parse(fs.readFileSync(path.join(HOME, 'settings.json'), 'utf8'));
+await step('没配置过：润色就用对话那个；页面上写着实际是哪个模型', async () => {
+  const c = conf(); delete c.use; fs.writeFileSync(path.join(HOME, 'settings.json'), JSON.stringify(c)); cli();
+  let g = await get('/api/settings'); assert.equal(g.use, 'same'); assert.equal(g.models[0].id, 'same'); assert.match(g.models[0].name, /对话.*Claude Code/); assert.equal(g.models[0].ready, true);
+  assert.match((await settled(await make({ model: 'same' }))).by, /claude-opus-5-6/); assert.match((await settled(await make({ model: 'codex' }))).by, /gpt-6\.2-sol/); assert.match((await settled(await make({ model: 'custom' }))).by, /m-2/);
+  const f = path.join(tmp, '小张.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--by', 'DeepSeek V4'), j = o.match(/任务号 (\S+)/)[1], s = await get('/api/' + j); assert.equal(s.by, 'DeepSeek V4'); assert.ok(!s.run); assert.match(o, /你来改/);
+});
+await step('换到 Codex 里对话，“和对话一样”跟着换', async () => { const e = { ...env, CODEX_THREAD_ID: 'x' }; delete e.CLAUDECODE; execFileSync(process.execPath, [path.join(APP, 'trueink.mjs')], { env: e }); assert.match((await get('/api/settings')).models[0].name, /Codex/); cli(); assert.match((await get('/api/settings')).models[0].name, /Claude Code/); });
+await step('单独配了润色的 AI：对话里一打开，就由它来改；也能临时换回对话那个', async () => {
+  await post('/api/settings', { use: 'custom' }); const f = path.join(tmp, '小李.docx'); fs.copyFileSync(path.join(HERE, 'fixture.docx'), f); const o = cli('open', f, '--by', 'DeepSeek V4'), j = o.match(/任务号 (\S+)/)[1]; assert.match(o, /不用你改/); const s = await settled(j); assert.match(s.paras[3].s[0].n, /^目前/); assert.match(s.by, /m-2/);
+  const o2 = cli('open', f, '--with', 'same'); assert.match(o2, /你来改/); assert.ok(!(await get('/api/' + o2.match(/任务号 (\S+)/)[1])).run); await post('/api/settings', { use: 'same' });
+});
+await step('Claude 也能只填密钥：走它自己的接口，密钥只在本机', async () => {
+  assert.match((await post('/api/settings', { id: 'anthropic', base: nbase, key: 'bad' })).error, /密钥/); const r = await post('/api/settings', { id: 'anthropic', base: nbase, key: 'sk-ant-good' }); assert.equal(r.model, 'claude-opus-5-6', r.error);
+  const s = await settled(await make({ model: 'anthropic' })); assert.match(s.paras[3].s[0].n, /^目前/); assert.equal(s.by, 'claude-opus-5-6'); const c = nat.at(-1); assert.equal(c.url, '/v1/messages'); assert.ok(c.h['anthropic-version']); assert.ok(!('temperature' in c.d)); assert.ok(c.d.max_tokens >= 16000); assert.ok(!c.h.authorization);
+  assert.ok(!JSON.stringify(await get('/api/settings')).includes('sk-ant-good')); setMode('refuse'); assert.match((await settled(await make({ model: 'anthropic' }))).run.error, /不肯/); setMode('ok');
+});
+await step('对话用的接口换成了别家，不会把那家的密钥发给 Anthropic', async () => { const { openModels } = await import('../models.mjs'); process.env.ANTHROPIC_API_KEY = 'sk-other'; process.env.ANTHROPIC_BASE_URL = 'https://api.deepseek.com/anthropic'; const h = path.join(tmp, 'h2'); assert.equal(openModels(h).ready('anthropic'), false); delete process.env.ANTHROPIC_BASE_URL; assert.equal(openModels(h).ready('anthropic'), true); delete process.env.ANTHROPIC_API_KEY; });
+await step('降 AI 率：记在这一篇上，给 AI 看的句子也标好', async () => {
+  const text = '近年来，随着技术的不断发展，助餐受到了广泛关注。我们访谈了 12 位老人。'; const j = (await post('/api/projects', { text, ai: true, model: 'claude' })).job, s = await settled(j); assert.equal(s.ai, true);
+  const f = path.join(tmp, 'x.txt'); fs.writeFileSync(f, text); const o = cli('open', f, '--ai'), k = o.match(/任务号 (\S+)/)[1], l = fs.readFileSync(path.join(HOME, k, 'sentences.txt'), 'utf8'); assert.match(l, /0-0\t.*【.*套话.*】/); assert.ok(!/0-1\t.*【/.test(l)); assert.equal((await get('/api/' + k)).ai, true);
+});
+cli('stop'); api.close(); api.closeAllConnections?.(); native.close(); native.closeAllConnections?.();
 await step('登记到 Codex 和 Claude Code，允许自动调用；数据可以换地方放', () => {
   const app = path.join(tmp, 'app'), h = path.join(tmp, 'user'), e = { ...env, HOME: h, USERPROFILE: h }; delete e.TRUEINK_HOME; fs.cpSync(APP, app, { recursive: true, filter: f => !/node_modules|\.git$/.test(f) }); fs.mkdirSync(h);
   const run = (f, ...x) => { const r = spawnSync(process.execPath, [path.join(app, f), ...x], { env: e, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const d = path.join(tmp, '我的数据'); run('install.mjs', '--data', d); assert.match(fs.readFileSync(path.join(h, '.agents/skills/trueink/agents/openai.yaml'), 'utf8'), /allow_implicit_invocation: true/); assert.match(fs.readFileSync(path.join(h, '.claude/skills/trueink/SKILL.md'), 'utf8'), /程序文件夹/);
-  run('trueink.mjs'); assert.ok(fs.existsSync(path.join(d, 'server.log'))); run('trueink.mjs', 'stop'); run('install.mjs', 'remove'); assert.ok(!fs.existsSync(path.join(h, '.agents/skills/trueink')));
+  run('trueink.mjs'); assert.ok(fs.existsSync(path.join(d, 'server.log'))); fs.mkdirSync(path.join(d, 'p-1')); fs.writeFileSync(path.join(d, 'p-1', 'state.json'), '{}');
+  const d2 = path.join(tmp, '新的地方'), o = run('install.mjs', '--data', d2); assert.ok(fs.existsSync(path.join(d2, 'p-1', 'state.json')), '旧论文要跟着过去'); assert.ok(fs.existsSync(path.join(d, 'p-1', 'state.json')), '旧的不删'); assert.match(o, /我的数据/); assert.equal(run('trueink.mjs', 'where').trim(), d2); run('trueink.mjs', 'stop'); run('install.mjs', 'remove'); assert.ok(!fs.existsSync(path.join(h, '.agents/skills/trueink')));
 });
 fs.rmSync(tmp, { recursive: true, force: true }); console.log('工作台通过。'); process.exit(0);

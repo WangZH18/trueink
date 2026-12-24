@@ -31,7 +31,7 @@ function check(r) {
     const x = [...a].filter(v => !b.has(v)), y = [...b].filter(v => !a.has(v)); return [!x.length && !y.length, [x.length && `文末缺 ${x.join('')}`, y.length && `文中没引用 ${y.join('')}`].filter(Boolean).join('，')];
   }
   if (r.kind === 'format') return LOCAL ? [null, '保持原来的样子，还不会自动改'] : [true, '下载时自动排好'];
-  if (r.kind === 'aigc') return [null, '这里测不了，也保证不了，以学校的检测报告为准'];
+  if (r.kind === 'aigc') { const a = scan(S.paras).size, b = scan(S.paras, true).size; return [null, `像 AI 的句子${a === b ? `有 ${a} 句` : `从 ${a} 句到 ${b} 句`}。分数这里测不了，以学校的检测报告为准`]; }
   return [null, '请自己核对'];
 }
 // 还有多少是你自己的字：AI 换进来的不算，你自己写的句子全算
@@ -123,10 +123,11 @@ function draw(fresh) {
     const t = !S.picking && p.type === 'p' && p.s.some(s => s.n !== s.o);
     return `<p class="${p.type}${t ? ' touched' : ''}">${inner}</p>${after}`;
   }));
-  const R = S.rules.map(r => [r, ...check(r)]), no = R.filter(r => r[1] === false).length, un = R.filter(r => r[1] === null).length;
+  const R = [...S.rules, ...(S.ai && !S.rules.some(r => r.kind === 'aigc') ? [{ text: '降 AI 率', kind: 'aigc' }] : [])].map(r => [r, ...check(r)]), no = R.filter(r => r[1] === false).length, un = R.filter(r => r[1] === null).length;
   $('rules').hidden = S.picking || !R.length;
   $('rules').querySelector('summary').textContent = `${R.length} 条要求，${no ? no + ' 条还没符合' : un ? un + ' 条要你自己核对' : '都符合'} ▾`;
   $('rules').querySelector('ul').innerHTML = R.map(([r, ok, t]) => `<li class="${ok === false ? 'no' : ''}">${ok ? '✓' : ok === false ? '✗' : '·'} ${esc(r.text)}${t ? `<span style="color:var(--soft)">　${esc(t)}</span>` : ''}</li>`).join('');
+  $('by').textContent = S.by && !S.picking ? `由 ${S.by} 改` : '';
   $('note').hidden = !S.note; $('note').firstChild.textContent = S.note || '';
   preview(fresh); bar();
 }
@@ -141,7 +142,7 @@ function bar() {
   const q = asks().length, n = changed().length, m = list().filter(([, s]) => s.mark).length;
   $('see').hidden = S.picking || !n; $('see').setAttribute('aria-pressed', see); $('see').textContent = see ? '只看结果' : '看改动';
   $('track').hidden = LOCAL || S.picking || q > 0 || !n || !downloads;
-  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : '点一下要改的句子'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
+  if (S.picking) { $('state').textContent = busy || (m ? `划了 ${m} 句` : S.ai ? '点一下要改的句子，比如检测报告里标红的' : '点一下要改的句子'); $('next').textContent = m ? `只改这 ${m} 句` : '只改这几句'; $('next').disabled = !m || !!busy; $('next').hidden = false; }
   else if (q) { $('state').textContent = `改了 ${n} 句，${kept()}% 是你的原话，还有 ${q} 处等你定`; $('next').textContent = '下一处'; $('next').disabled = false; $('next').hidden = false; }
   else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : '没有需要改的地方'; $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
   if (S.msg) $('state').textContent = S.msg;
@@ -212,6 +213,7 @@ function pick(k, i) {
   const s = get(k), o = i < 0 ? { to: s.o } : s.ask.options[i], fresh = [k];
   s.n = o.to; s.own = true; s.why = i < 0 ? '' : '你选的：' + o.label;
   if (o.also) for (const [q, t] of list()) if (q !== k && t.n.includes(o.also[0])) { t.n = t.n.replace(o.also[0], o.also[1]); t.why = '和后面的数字统一'; t.own = true; fresh.push(q); }
+  if (/［此处/.test(s.n)) { open = writing = k; draw(fresh); const el = $('c' + k).querySelector('input'), at = s.n.indexOf('［'); el.focus(); el.setSelectionRange(at, s.n.indexOf('］', at) + 1); return; } // 留了空的，接着让他填
   open = null; draw(fresh); if (asks().length) goNext();
 }
 async function wish(k) {
@@ -237,7 +239,7 @@ async function save(tracked) {
 
 /* ---------- 操作 ---------- */
 $('run').onclick = () => start();
-$('back').onclick = () => { if (LOCAL) return void (location.href = '/'); S = null; open = pending = null; draw(); tip(); scrollTo(0, 0); };
+$('back').onclick = () => { if (LOCAL) leave(); if (LOCAL) return void (location.href = '/'); S = null; open = pending = null; draw(); tip(); scrollTo(0, 0); };
 $('note').lastChild.onclick = () => { S.note = ''; $('note').hidden = true; if (LOCAL) call('noted').catch(() => {}); };
 $('peek').onclick = $('shut').onclick = () => { side = !side; preview(); };
 $('copy').onclick = copy;
@@ -267,6 +269,11 @@ for (const [f, t] of [['f1', 'draft'], ['f2', 'req']]) $(f).onchange = async e =
 };
 function tip() { const demo = $('draft').value.trim() === EXAMPLE.draft && $('req').value.trim() === EXAMPLE.req; say(demo ? '这里放了一份虚拟的开题报告，直接点“开始”就能看。例子的改动是事先写好的，没有调用 AI。' : '改你自己的文章会调用 Claude，算在你的用量里。'); }
 $('draft').oninput = $('req').oninput = tip;
+/* ---------- 看到哪、点了哪几句：回来时还在那里 ---------- */
+const spot = LOCAL && 'trueink-' + LOCAL.job; let later = 0;
+function leave() { if (!spot || !S) return; const all = [...$('doc').children], i = all.findIndex(e => e.getBoundingClientRect().bottom > 0); try { localStorage.setItem(spot, JSON.stringify({ i, y: all[i]?.getBoundingClientRect().top || 0, see, marks: S.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : [] })); } catch { /* 浏览器不让存就算了 */ } }
+function back() { let m; try { m = JSON.parse(localStorage.getItem(spot)); } catch { /* 没存过 */ } if (!m) return; see = !!m.see; if (S.picking) for (const [k, s] of list()) if (m.marks?.includes(k)) s.mark = true; draw(); const el = $('doc').children[m.i]; if (el && (m.i || m.y < 0)) scrollBy(0, el.getBoundingClientRect().top - m.y); }
+if (LOCAL) { addEventListener('scroll', () => { clearTimeout(later); later = setTimeout(leave, 250); }, { passive: true }); addEventListener('pagehide', leave); $('doc').addEventListener('click', () => setTimeout(leave)); }
 /* ---------- 本机版：状态存在本机服务里 ---------- */
 let sent = '', posts = 0, known = null;
 async function call(what, body) { const r = await (await fetch(`/api/${LOCAL.job}/${what}`, { method: 'POST', body: JSON.stringify(body || {}) }).catch(() => { throw new Error('本机服务停了，在对话里说“打开 TrueInk”就能接着改'); })).json(); if (r.error) throw new Error(r.error); return r; }
@@ -287,7 +294,7 @@ async function follow() { // AI 改好了，页面自己换上
     if (r.paras && was === posts && !typing && !busy) {
       const old = S, mark = new Set(old?.picking && r.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : []), now = old ? new Map(list().map(([k, s]) => [k, s.n])) : null;
       S = r; for (const k of mark) get(k).mark = true; sent = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own })));
-      draw(now ? list().filter(([k, s]) => s.n !== now.get(k)).map(([k]) => k) : null); document.title = S.title || 'TrueInk';
+      draw(now ? list().filter(([k, s]) => s.n !== now.get(k)).map(([k]) => k) : null); if (!old) back(); document.title = S.title || 'TrueInk';
     } else if (S?.waiting && !busy) bar(); $('tip').textContent = ''; }
   catch { if (S) { S.msg = '本机服务停了，在对话里说“打开 TrueInk”就能接着改'; bar(); S.msg = ''; } }
   setTimeout(follow, 1500);

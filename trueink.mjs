@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // TrueInk：命令行和本机服务都在这里。没有第三方依赖，Node 18 以上就能跑。
 //   node trueink.mjs                                        打开首页：新建一篇，或者接着改以前的
-//   node trueink.mjs open <论文> [--req <要求文件>]…        开一份，打开页面，打印任务号；加 --with claude|codex|deepseek|openai|custom 就由页面用那个模型自己改
+//   node trueink.mjs open <论文> [--req <要求文件>]…        开一份，打开页面，打印任务号；加 --with claude|codex|anthropic|deepseek|openai|custom 就由页面用那个模型自己改，--with same 由对话里的 AI 改；加 --ai 是想降 AI 率；--by 写对话里用的模型名
 //   node trueink.mjs apply <任务号> <改动.json>             把 AI 的改动放进页面
 //   node trueink.mjs status <任务号>                        看用户定了哪些
 //   node trueink.mjs show [任务号]                          重新打开页面（不写就是最近一份）
 //   node trueink.mjs log <任务号>                           把修改记录存成表格，放在论文旁边
+//   node trueink.mjs where                                  论文存在哪个文件夹
 //   node trueink.mjs stop                                   关掉本机服务
 import fs from 'node:fs';
 import http from 'node:http';
@@ -24,7 +25,7 @@ const SELF = fileURLToPath(import.meta.url), HERE = path.dirname(SELF), WEB = pa
 const PORT = +(process.env.TRUEINK_PORT || 4188), HOST = '127.0.0.1', URL0 = `http://${HOST}:${PORT}`;
 const HOME = process.env.TRUEINK_HOME || (() => { try { return fs.readFileSync(path.join(HERE, 'data-home.txt'), 'utf8').trim(); } catch { return ''; } })() || path.join(os.homedir(), '.trueink'); // 数据放哪：安装时可以换
 const models = openModels(HOME);
-const { judge } = createRequire(import.meta.url)('./web/check.js');
+const { judge, scan } = createRequire(import.meta.url)('./web/check.js');
 const CODE = String(Math.max(...fs.readdirSync(HERE).filter(f => f.endsWith('.mjs')).map(f => fs.statSync(path.join(HERE, f)).mtimeMs)));
 const die = m => { console.error(m); process.exit(1); };
 const dirOf = job => { if (!/^[\w-]{1,40}$/.test(job || '')) throw new Error('任务号不对'); const d = path.join(HOME, job); if (!fs.existsSync(path.join(d, 'state.json'))) throw new Error('没有这个任务'); return d; };
@@ -39,14 +40,15 @@ const sentence = (s, id) => { const [a, b] = String(id).split('-'); const p = s.
 const original = (job, s) => { const e = s.ext || '.docx', f = path.join(HOME, job, 'original' + e), fmt = formatOf(f); return [fmt, fmt.open(fs.readFileSync(f), 'original' + e)]; };
 const reqText = (buf, name) => /\.(txt|md)$/i.test(name) ? decodeText(buf).text.replace(/^\uFEFF/, '') : readable(formatOf(name).open(buf, name).view);
 // file 是用户电脑上的论文；从首页拖进来的没有位置，就放在这一篇自己的文件夹里
-function create({ buf, name, file = null, req = '', title = '', some = false, model = null }) {
+function create({ buf, name, file = null, req = '', title = '', some = false, model = null, ai = false, by = '' }) {
   const fmt = formatOf(name), doc = fmt.open(buf, name);
   const job = new Date().toISOString().replace(/\D/g, '').slice(2, 14) + '-' + Math.random().toString(36).slice(2, 5), dir = path.join(HOME, job), ext = (doc.keep?.ext || path.extname(name)).toLowerCase();
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'original' + ext), doc.keep?.buf || buf); fs.writeFileSync(path.join(dir, 'requirements.txt'), req);
   title ||= doc.view.find(v => v.type === 'title')?.s.map(x => x.o).join('').replace(/⟦\d+⟧/g, '').slice(0, 80) || path.basename(name, path.extname(name));
-  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, note: doc.note || '', rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
+  const like = ai ? scan(doc.view) : new Map();
+  store(job, { file: file || path.join(dir, name), name, title, ext, at: Date.now(), up: !file, model, by, ai, note: doc.note || '', rules: [], format: {}, picking: some, waiting: !some, paras: doc.view.map(v => ({ ...v, s: v.s.map(s => ({ o: s.o, n: s.o })) })) });
   // 给 AI 看的：编号的句子。占位符是什么写在后面
-  const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
+  const lines = doc.view.flatMap(v => v.type === 'fixed' || v.type === 'blank' ? [] : v.s.map(s => v.type === 'p' ? `${s.id}\t${s.o}${like.has(s.id) ? `\t【${like.get(s.id).join('、')}】` : ''}${v.things.length ? '\t' + (s.o.match(/⟦(\d+)⟧/g) || []).map(m => { const t = v.things[m.slice(1, -1) - 1] || { kind: '公式' }; return `${m}=${t.kind}${t.label && t.kind !== '图' ? ':' + t.label : ''}`; }).join(' ') : ''}` : `（${{ title: '题目', head: '标题', ref: '参考文献', note: '图表名', cell: '表格' }[v.type]}，不改）\t${s.o}`));
   fs.writeFileSync(path.join(dir, 'sentences.txt'), lines.join('\n'));
   return { job, dir, count: doc.view.filter(v => v.type === 'p').reduce((n, v) => n + v.s.length, 0), req: !!req.trim(), note: doc.note || '' };
 }
@@ -103,15 +105,16 @@ function exportLog(job) { // 存成表格，Excel 能直接打开
 
 /* ---------- 页面自己改：用用户选的模型 ---------- */
 const RUNS = new Map();
+const tell = job => name => { const s = load(job); if (s.by !== name) { s.by = name; store(job, s); } }; // 真正回答的是哪个型号，写在页面上
 function startRun(job, d = {}) {
   if (RUNS.has(job)) return;
   const s = load(job), id = d.model || s.model || models.using(), old = s.run; if (!models.ready(id)) throw new Error(models.why(id));
   const ids = new Set(allIds(s)), todo = Array.isArray(d.ids) ? d.ids.filter(k => ids.has(k)) : old?.todo?.length ? old.todo : [...ids].filter(k => { const x = sentence(s, k); return !x.own && !x.ask && x.n === x.o; });
   if (d.ids && !todo.length) throw new Error('先点要改的句子');
-  const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, read: !!old?.read || s.rules.length > 0 }; Object.assign(s, { model: id, picking: false, waiting: true }); store(job, s);
+  const more = !d.ids && old?.todo?.length; s.run = { on: true, todo, total: more ? old.total : todo.length, done: more ? old.done : 0, read: !!old?.read || s.rules.length > 0, red: !!(s.ai && (d.ids ? s.picking : old?.red)) }; Object.assign(s, { model: id, by: models.label(id), picking: false, waiting: true }); store(job, s);
   const stop = new AbortController(); RUNS.set(job, stop);
   const save = f => { const n = load(job); f(n); store(job, n); }, end = error => { RUNS.delete(job); if (fs.existsSync(path.join(HOME, job))) save(n => { n.run.on = false; n.waiting = false; if (error) n.run.error = error; }); };
-  polish({ load: () => load(job), save, req: fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'), ask: (...a) => models.ask(id, ...a), signal: stop.signal, go: !!d.go,
+  polish({ load: () => load(job), save, req: fs.readFileSync(path.join(HOME, job, 'requirements.txt'), 'utf8'), ask: (...a) => models.ask(id, ...a, tell(job)), signal: stop.signal, go: !!d.go,
     put: (r, part) => { const mine = l => (Array.isArray(l) ? l : []).filter(x => part.has(x?.id)); putIn(job, { edits: mine(r.edits), asks: mine(r.asks), more: true, after: n => { n.run.todo = n.run.todo.filter(k => !part.has(k)); n.run.done = n.run.total - n.run.todo.length; } }); },
   }).then(() => end(), e => end(stop.signal.aborted ? '' : e.message)).catch(e => console.error(new Date().toISOString(), e));
 }
@@ -139,10 +142,11 @@ function serve() {
       if (seg[0] === 'api') {
         const POST = req.method === 'POST';
         if (seg[1] === 'settings') return json(res, POST ? await models.save(await bodyOf(req, 1e5)) : { models: models.list(), use: models.using(), exts: EXTS, home: HOME });
+        if (seg[1] === 'folder' && POST) { fs.mkdirSync(HOME, { recursive: true }); reveal(HOME); return json(res, {}); }
         if (seg[1] === 'projects') {
           if (!POST) return json(res, projects());
           const d = await bodyOf(req, 2.8e8), id = d.model || models.using(), pasted = typeof d.text === 'string', text = pasted ? d.text.trim() : ''; if (pasted && !text) throw new Error('先粘一段文字'); const name = pasted ? '粘贴的文字.txt' : path.basename(String(d.name || '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_'); if (!name) throw new Error('先选一篇论文'); formatOf(name); if (!models.ready(id)) throw new Error(models.why(id));
-          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
+          const more = d.reqData ? reqText(Buffer.from(String(d.reqData), 'base64'), String(d.reqName)) : ''; let r; try { r = create({ buf: pasted ? Buffer.from(text) : Buffer.from(String(d.data || ''), 'base64'), name, title: pasted ? text.split('\n')[0].slice(0, 24) : '', req: [String(d.req || '').trim(), more.trim()].filter(Boolean).join('\n\n'), some: !!d.some, model: id, ai: !!d.ai }); } catch (e) { throw pasted ? new Error('这段看起来只有标题，要有完整的句子才能改') : e; }
           if (!d.some) startRun(r.job); return json(res, { job: r.job });
         }
         const job = seg[1], s = fresh(job, load(job));
@@ -158,7 +162,7 @@ function serve() {
         if (seg[2] === 'run') { startRun(job, await bodyOf(req, 2e6)); return json(res, {}); }
         if (seg[2] === 'noted') { s.note = ''; store(job, s, true); return json(res, {}); }
         if (seg[2] === 'stop') { RUNS.get(job)?.abort(); return json(res, {}); }
-        if (seg[2] === 'wish') { const d = await bodyOf(req, 1e5), id = s.model || models.using(); return json(res, { to: await askWish((...a) => models.ask(id, ...a), s, String(d.id), d.text, AbortSignal.timeout(9e5)) }); }
+        if (seg[2] === 'wish') { const d = await bodyOf(req, 1e5), id = s.model || models.using(); return json(res, { to: await askWish((...a) => models.ask(id, ...a, tell(job)), s, String(d.id), d.text, AbortSignal.timeout(9e5)) }); }
         if (seg[2] === 'rename') { const t = String((await bodyOf(req, 1e4)).title || '').trim().slice(0, 80), n = load(job); if (t) { n.title = t; store(job, n); } return json(res, {}); }
         if (seg[2] === 'trash') { RUNS.get(job)?.abort(); s.trashed = Date.now(); store(job, s); return json(res, {}); }
         if (seg[2] === 'restore') { delete s.trashed; store(job, s); return json(res, {}); }
@@ -185,6 +189,7 @@ async function ensure() {
   for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 150)); if ((await ping())?.code === CODE) return; }
   throw new Error('本机服务没开起来，原因在 ' + path.join(HOME, 'server.log'));
 }
+const reveal = dir => { if (process.env.TRUEINK_NO_BROWSER) return; spawn(process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); };
 function browse(url) {
   if (process.env.TRUEINK_NO_BROWSER) return;
   const [c, a] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
@@ -192,22 +197,25 @@ function browse(url) {
 }
 
 async function main([cmd, ...args]) {
+  if (cmd !== 'run' && cmd !== 'where') models.met(process.env.CLAUDECODE ? 'claude' : Object.keys(process.env).some(k => /^CODEX_(SANDBOX|THREAD_ID|CI)/.test(k)) ? 'codex' : ''); // 从谁的对话里打开的
   if (!cmd) { await ensure(); browse(URL0); return console.log(`首页 ${URL0}`); }
   if (cmd === 'run') return serve();
+  if (cmd === 'where') return console.log(HOME);
   if (cmd === 'stop') { await stop(); return console.log('已关掉'); }
   if (cmd === 'open') {
-    const reqs = [], rest = []; let id = null; for (let i = 0; i < args.length; i++) args[i] === '--req' ? reqs.push(args[++i]) : args[i] === '--with' ? id = args[++i] : rest.push(args[i]);
+    const reqs = [], rest = []; let id = models.using(), by = '', ai = false; for (let i = 0; i < args.length; i++) args[i] === '--req' ? reqs.push(args[++i]) : args[i] === '--with' ? id = args[++i] : args[i] === '--by' ? by = args[++i] || '' : args[i] === '--ai' ? ai = true : rest.push(args[i]);
+    if (id === 'same') id = null; // 和对话一样，就由对话里的 AI 自己改
     if (!rest[0]) die('要写论文的路径'); if (id && !models.ready(id)) die(models.why(id));
     const file = path.resolve(rest[0]); if (!fs.existsSync(file)) die('找不到文件：' + file);
-    const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
+    const r = create({ buf: fs.readFileSync(file), name: path.basename(file), file, model: id, by: String(by).slice(0, 60), ai, req: reqs.map(f => reqText(fs.readFileSync(path.resolve(f)), f)).join('\n\n') }); await ensure();
     if (id) { const x = await (await fetch(`${URL0}/api/${r.job}/run`, { method: 'POST', body: '{}' })).json(); if (x.error) die(x.error); }
     browse(`${URL0}/${r.job}`);
-    return console.log(`任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}${r.note ? `\n告诉用户 ${r.note}` : ''}`);
+    return console.log(`${id ? `页面会用 ${models.label(id)} 自己改，不用你改` : '你来改'}\n任务号 ${r.job}\n页面 ${URL0}/${r.job}\n句子 ${path.join(r.dir, 'sentences.txt')}（正文 ${r.count} 句）\n要求 ${r.req ? path.join(r.dir, 'requirements.txt') : '没有给'}${r.note ? `\n告诉用户 ${r.note}` : ''}`);
   }
   if (cmd === 'apply') { const r = putIn(args[0], JSON.parse(fs.readFileSync(args[1], 'utf8').replace(/^\uFEFF/, ''))); return console.log(`直接改好 ${r.done} 句，等用户定 ${r.asked.length} 处${r.back.length ? `\n退回 ${r.back.length} 句，改对后再 apply 一次：\n${r.back.join('\n')}` : ''}`); }
   if (cmd === 'status') { const l = load(args[0]).paras.flatMap(p => p.type === 'p' ? p.s : []), w = l.filter(s => s.ask && !s.own); return console.log(`共 ${l.length} 句，改了 ${l.filter(s => s.n !== s.o).length} 句，还有 ${w.length} 处等用户定${w.map(s => '\n- ' + s.ask.q).join('')}`); }
   if (cmd === 'log') { const r = exportLog(args[0]); return console.log(`共 ${r.count} 条，存到 ${r.file}`); }
   if (cmd === 'show') { const job = args[0] || fs.readdirSync(HOME).filter(d => fs.existsSync(path.join(HOME, d, 'state.json'))).sort().pop(); dirOf(job); await ensure(); browse(`${URL0}/${job}`); return console.log(`${URL0}/${job}`); }
-  die('用法：（不写就打开首页）| open <论文> [--req 要求]… [--with 模型] | apply <任务号> <改动.json> | status <任务号> | show [任务号] | log <任务号> | stop');
+  die('用法：（不写就打开首页）| open <论文> [--req 要求]… [--with 模型] | apply <任务号> <改动.json> | status <任务号> | show [任务号] | log <任务号> | where | stop');
 }
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === SELF) main(process.argv.slice(2)).catch(e => die(e.message));
