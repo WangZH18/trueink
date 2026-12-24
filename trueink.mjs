@@ -73,7 +73,7 @@ export function merge(state, input) {
     if (notes.length) { Object.assign(s, { n: s.o, own: false, ask: { q: '这样改，意思可能变了，用哪句？', why: notes.join('；'), options: [{ label: '用改后的', to: e.to }] } }); asked.push(e.id); }
     else { s.n = e.to; s.why = String(e.why || ''); delete s.ask; done++; }
   }
-  if (Array.isArray(input.rules)) state.rules = input.rules.slice(0, 12).map(r => ({ text: String(r.text), kind: String(r.kind || 'other'), max: +r.max || null }));
+  if (Array.isArray(input.rules)) state.rules = input.rules.slice(0, 12).map(r => ({ text: String(r.text), kind: String(r.kind || 'other'), max: +r.max || null, look: String(r.look || '').slice(0, 60) }));
   if (!input.more) state.waiting = false;
   return { done, asked, back };
 }
@@ -159,6 +159,7 @@ function serve() {
         if (seg[2] === 'state') {
           const d = await bodyOf(req, 2e7), s = load(job), rows = [], old = d.rev !== s.rev; // 收完再读，免得盖掉 AI 刚放进来的；页面还没看到的改动：只收用户自己定过的
           for (const x of d.list) { const t = sentence(s, x.id); if (t && typeof x.n === 'string' && (!old || x.own)) { const was = t.n; t.n = x.n; t.why = String(x.why || ''); t.own = !!x.own; if (was !== t.n) rows.push({ id: x.id, who: whoOf(t, t.n), from: was, to: t.n, why: t.why }); } }
+          if (Array.isArray(d.seen)) s.seen = d.seen.map(String).slice(0, 20); // 用户说核对过的要求
           note(job, rows); store(job, s, true); return json(res, {}); // 自己页面存的，不用再推回去
         }
         if (seg[2] === 'run') { startRun(job, await bodyOf(req, 2e6)); return json(res, {}); }

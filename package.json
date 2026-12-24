@@ -1,10 +1,10 @@
 {
   "name": "trueink",
   "version": "0.1.0",
-  "description": "TrueInk（真迹）：润色论文，只动该动的地方，不改变你的意思，也不弄乱 Word 排版",
+  "description": "TrueInk（真迹）：AI 润色，还是你写的。不改变你的意思，也不弄乱 Word 排版",
   "type": "module",
   "license": "MIT",
   "bin": { "trueink": "trueink.mjs" },
-  "scripts": { "test": "node test/gates.mjs && node test/formats.mjs && node test/ai.mjs && node test/flow.mjs && node test/desk.mjs" },
+  "scripts": { "test": "node test/gates.mjs && node test/formats.mjs && node test/ai.mjs && node test/rules.mjs && node test/flow.mjs && node test/desk.mjs" },
   "engines": { "node": ">=18" }
 }

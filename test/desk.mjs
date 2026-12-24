@@ -56,6 +56,7 @@ await step('首页新建一篇，自己的 Claude 来改，改动直接出现', 
   a = await make({ model: 'claude', req: '不用第一人称' }); const s = await settled(a);
   assert.match(s.paras[3].s[0].n, /^目前/); assert.equal(s.paras[19].s[0].ask.q, '怎么来的？'); assert.equal(s.rules[0].kind, 'person'); assert.equal(s.run.todo.length, 0); assert.equal(s.run.total, s.run.done);
 });
+await step('要求核对过了会记住，别的存取不会冲掉', async () => { const j = await make({ model: 'claude', req: '不用第一人称' }), s = await settled(j); await post(`/api/${j}/state`, { rev: s.rev, list: [], seen: ['不用第一人称'] }); await post(`/api/${j}/state`, { rev: s.rev, list: [] }); assert.deepEqual((await get('/api/' + j)).seen, ['不用第一人称']); await post(`/api/${j}/state`, { rev: s.rev, list: [], seen: [] }); assert.deepEqual((await get('/api/' + j)).seen, []); });
 await step('调用 Claude 时不给它任何工具，也不当成嵌套会话', () => { const x = JSON.parse(fs.readFileSync(seen, 'utf8').split('\n')[0]); assert.equal(x.a[x.a.indexOf('--tools') + 1], ''); assert.ok(x.a.includes('--no-session-persistence')); assert.equal(x.nested, false); assert.ok(!x.cwd.startsWith(APP)); });
 await step('换成 GPT（Codex）也行，只读，不留记录', async () => { const j = await make({ model: 'codex' }); assert.match((await settled(j)).paras[3].s[0].n, /^目前/); const x = JSON.parse(fs.readFileSync(seen, 'utf8').trim().split('\n').pop()); assert.equal(x.kind, 'codex'); assert.equal(x.a[x.a.indexOf('--sandbox') + 1], 'read-only'); assert.ok(x.a.includes('--ephemeral')); });
 await step('填密钥：错的当场告诉你，对的存在本机，不再发回页面', async () => {

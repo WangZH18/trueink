@@ -22,19 +22,10 @@ const asks = () => list().filter(([, s]) => s.ask && !s.own);
 const changed = () => list().filter(([, s]) => s.n !== s.o);
 
 /* ---------- 学校要求：能查的自己查 ---------- */
-// 回答：[符合吗，说明，是哪几句]。“p3”是第 3 段整段
-function check(r) {
-  const now = S.paras.filter(p => p.type === 'p').map(p => p.s.map(s => s.n).join('').replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.kind === '引用' ? p.things[i - 1].label : '')).join(''); // 自动编号的引用也算
-  if (r.kind === 'title') { const t = S.paras[0]?.type === 'title' ? S.paras[0].s[0].n.replace(/\s/g, '').length : 0; return t && r.max ? [t <= r.max, `现在 ${t} 个字`, t > r.max ? ['p0'] : []] : [null, '请自己核对']; }
-  if (r.kind === 'person') { const l = list().filter(([, s]) => /我(?!国)|咱/.test(s.n)).map(([k]) => k); return [!l.length, l.length ? `还有 ${l.length} 句` : '', l]; }
-  if (r.kind === 'cite') {
-    const a = new Set(now.match(/\[\d+\]/g) || []), b = new Set(S.paras.filter(p => p.type === 'ref').flatMap(p => p.s[0].n.match(/^\[\d+\]/) || []));
-    const x = [...a].filter(v => !b.has(v)), y = [...b].filter(v => !a.has(v)); return [!x.length && !y.length, [x.length && `文末缺 ${x.join('')}`, y.length && `文中没引用 ${y.join('')}`].filter(Boolean).join('，'),
-      [...list().filter(([k, s]) => x.some(v => s.n.includes(v) || S.paras[k.split('-')[0]].things?.some((t, i) => t.label === v && s.n.includes(`⟦${i + 1}⟧`)))).map(([k]) => k), ...S.paras.flatMap((p, a) => p.type === 'ref' && y.some(v => p.s[0].n.startsWith(v)) ? ['p' + a] : [])]];
-  }
-  if (r.kind === 'format') return LOCAL ? [null, '保持原来的样子，还不会自动改'] : [true, '下载时自动排好'];
-  if (r.kind === 'aigc') { const was = scan(S.paras), now = scan(S.paras, true), done = [...was.keys()].filter(k => !now.has(k) && get(k).n !== get(k).o); return [null, [done.length && `改顺了 ${done.length} 句`, now.size && `还有 ${now.size} 句像 AI 写的`].filter(Boolean).join('，') || '没有像 AI 写的句子', [...now.keys(), ...done]]; }
-  return [null, '请自己核对'];
+let told = [], bad = new Map(); // told 每条要求的结果；bad 哪句碰着哪几条没满足的
+function tell() {
+  const R = S.picking ? [] : [...S.rules, ...(S.ai && !S.rules.some(r => r.kind === 'aigc') ? [{ text: '降 AI 率', kind: 'aigc' }] : [])]; bad = new Map();
+  told = R.map(r => ({ r, ...verdict(r, S.paras, { seen: S.seen, auto: !LOCAL }) })); for (const t of told) if (t.at === 'no') for (const k of t.list) bad.set(k, [...bad.get(k) || [], t.r]);
 }
 // 还有多少是你自己的字：AI 换进来的不算，你自己写的句子全算
 const same = (s, size) => { const k = s.o + '\n' + s.n; if (!own.has(k)) own.set(k, diff(s.o, s.n).reduce((c, [q, t]) => c + (q === 0 ? size(t) : 0), 0)); return own.get(k); };
@@ -69,18 +60,19 @@ function other(k, s) {
 // 从上面哪条要求点过来的，就能照那条改这一句
 let from = null;
 function fixOf(k) {
-  const r = from?.k === k ? from.r : null; if (r && r.kind !== 'aigc') return { why: `要求：${r.text}`, name: '照这条改', ask: `${r.text}。只改和这条有关的字` };
+  const l0 = bad.get(k) || [], r = l0.find(r => r === from?.r && from.k === k) || l0[0]; if (r && r.kind !== 'aigc') return { why: '', name: '照这条改', ask: `${r.text}。只改和这条有关的字` };
   if (!r && !S.ai) return null; const w = scan(S.paras, true).get(k); if (!w) return null; const l = aiWords(get(k).n);
   return { why: `像 AI 写的　${w.join('；')}`, name: '改顺这句', ask: `改成顺畅自然的话，意思不变，不加新内容。${l.length ? `这些是 AI 常用词，去掉或换个说法：${l.map(([x, fix]) => `${x}（${fix}）`).join('；')}` : '空话换成文章里已有的具体内容，没有就删短'}` };
 }
 function card(k, s, p) {
+  const miss = (bad.get(k) || []).map(r => `<p class="miss">没满足　<b>${esc(r.text)}</b></p>`).join('');
   const own = `<div class="row"><input type="text" aria-label="自己写这一句" value="${esc(s.n)}"><button data-own="${k}">换上</button></div>`;
-  if (s.ask && !s.own) return `<div class="card" id="c${k}"><b>${esc(s.ask.q)}</b><small>${esc(s.ask.why || '')}</small>${other(k, s)}${s.ask.options.map((o, i) => `<button class="opt" data-pick="${k}" data-i="${i}">${esc(o.label)}${o.to ? `<small>${chips(esc(o.to), p)}</small>` : ''}</button>`).join('')}${writing === k ? own : `<div class="row"><button class="plain" data-pick="${k}" data-i="-1">保留原句</button><button class="plain" data-write="${k}">自己写</button></div>`}</div>`;
-  let h = ''; const f = fixOf(k);
-  if (f) h += `<small>${esc(f.why)}</small>`;
+  if (s.ask && !s.own) return `<div class="card" id="c${k}">${miss}<b>${esc(s.ask.q)}</b><small>${esc(s.ask.why || '')}</small>${other(k, s)}${s.ask.options.map((o, i) => `<button class="opt" data-pick="${k}" data-i="${i}">${esc(o.label)}${o.to ? `<small>${chips(esc(o.to), p)}</small>` : ''}</button>`).join('')}${writing === k ? own : `<div class="row"><button class="plain" data-pick="${k}" data-i="-1">保留原句</button><button class="plain" data-write="${k}">自己写</button></div>`}</div>`;
+  let h = miss; const f = fixOf(k);
+  if (f?.why) h += `<small>${esc(f.why)}</small>`;
   if (s.n !== s.o) h += `<div>${show(s.o, s.n, p)}</div>${s.why ? `<small>${esc(s.why)}</small>` : ''}`;
   if (s.ask) h += other(k, s);
-  if (pending && pending.k === k) return `<div class="card">${pending.err ? `<b class="warn">${esc(pending.err)}</b>` : `<div>${show(s.n, pending.to, p)}</div>${pending.notes.map(n => `<small class="warn">${esc(n)}</small>`).join('')}`}<div class="row">${pending.err ? '' : `<button class="main" data-take="${k}">换上</button>`}<button data-drop="1">不要</button></div></div>`;
+  if (pending && pending.k === k) return `<div class="card">${miss}${pending.err ? `<b class="warn">${esc(pending.err)}</b>` : `<div>${show(s.n, pending.to, p)}</div>${pending.notes.map(n => `<small class="warn">${esc(n)}</small>`).join('')}`}<div class="row">${pending.err ? '' : `<button class="main" data-take="${k}">换上</button>`}<button data-drop="1">不要</button></div></div>`;
   if (writing === k) return `<div class="card" id="c${k}">${h}${own}<div class="row"><button class="plain" data-close="1">收起</button></div></div>`;
   if (sample || LOCAL) h += `<div class="row"><input type="text" id="wish" aria-label="想怎么改这句" placeholder="想怎么改这句？比如：再短一点"><button data-wish="${k}" ${busy ? 'disabled' : ''}>${busy === k ? '正在改这句' : '只改这句'}</button></div>`;
   else h += own;
@@ -117,24 +109,24 @@ async function copy() { // 公式、图复制不了，写成〔公式〕
   try { await navigator.clipboard.writeText(t); } catch { const e = document.createElement('textarea'); e.value = t; document.body.append(e); e.select(); ok = document.execCommand('copy'); e.remove(); }
   $('copy').textContent = ok ? '已复制' : '没复制成'; setTimeout(() => { $('copy').textContent = '复制全文'; }, 1500);
 }
-/* ---------- 每条要求：没符合的是哪几句，点一下就过去 ---------- */
-const full = new Set(); // 展开看全部的那几条
+/* ---------- 每条要求：没满足的、要核对的、已满足的分开列；点一句就过去 ---------- */
+const full = new Set(), KIND = [['no', '没满足'], ['look', '要核对'], ['ok', '已满足']]; // full 是展开看全部的那几条
+let wide = (() => { try { return localStorage.getItem('trueink-rules'); } catch { return null; } })() ?? (innerWidth >= 1000 ? '1' : '0');
 function rows() {
-  const R = [...S.rules, ...(S.ai && !S.rules.some(r => r.kind === 'aigc') ? [{ text: '降 AI 率', kind: 'aigc' }] : [])].map(r => [r, ...check(r)]), no = R.filter(r => r[1] === false).length, un = R.filter(r => r[1] === null).length;
-  $('rules').hidden = S.picking || !R.length; $('each').list = R.map(r => r[0]);
-  $('rules').textContent = `${R.length} 条要求，${no ? no + ' 条还没符合' : un ? un + ' 条要你自己核对' : '都符合'} ▾`;
-  const like = scan(S.paras, true), done = k => !like.has(k), words = k => { const p = S.paras[k[0] === 'p' ? k.slice(1) : k.split('-')[0]], t = (k[0] === 'p' ? p.s.map(s => s.n).join('') : get(k).n).replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.kind === '引用' ? p.things[i - 1].label : ''); return t || '（删掉了）'; };
-  $('each').hidden = $('rules').hidden || $('rules').getAttribute('aria-expanded') !== 'true';
-  $('each').innerHTML = R.map(([r, ok, t, l = []], i) => { const some = full.has(i) || l.length < 5 ? l : l.slice(0, 3);
-    return `<li class="${ok === false ? 'no' : ''}">${ok ? '✓' : ok === false ? '✗' : '·'} ${esc(r.text)}${t ? `<span>　${esc(t)}</span>` : ''}${some.map(k => `<button data-at="${k}" data-r="${i}">${r.kind === 'aigc' && done(k) ? '<span>已改顺　</span>' : ''}${esc(words(k))}</button>`).join('')}${some.length < l.length ? `<button class="all" data-all="${i}">全部 ${l.length} 句</button>` : ''}</li>`; }).join('');
+  const n = at => told.filter(t => t.at === at).length, line = k => { const p = S.paras[k[0] === 'p' ? k.slice(1) : k.split('-')[0]], s = k[0] === 'p' ? p.s.map(s => s.n).join('') : get(k).n; return s.replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.kind === '引用' ? p.things[i - 1].label : '') || '（删掉了）'; };
+  $('rules').hidden = !told.length; $('each').hidden = !told.length || wide !== '1'; $('rules').setAttribute('aria-expanded', !$('each').hidden);
+  $('rules').innerHTML = `<i>要求　</i>${KIND.filter(([at]) => n(at)).map(([at, name]) => `<span class="${at}">${n(at)} 条${name}</span>`).join('　')} ${$('each').hidden ? '▾' : '▴'}`;
+  $('each').innerHTML = KIND.filter(([at]) => n(at)).map(([at, name]) => `<section class="${at}"><h2>${name}</h2><ul>${told.map((t, i) => { if (t.at !== at) return ''; const l = full.has(i) || t.list.length < 5 ? t.list : t.list.slice(0, 3), done = t.done || [];
+    return `<li><div><b>${esc(t.r.text)}</b><span>${esc(t.mine ? '你核对过了' : t.note)}</span>${t.mine ? `<button class="plain" data-unseen="${i}">取消</button>` : at === 'look' ? `<button data-seen="${i}">核对好了</button>` : ''}</div>${l.map(k => `<button class="go${from?.k === k ? ' now' : ''}" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('')}${l.length < t.list.length ? `<button class="plain" data-all="${i}">全部 ${t.list.length} 句</button>` : ''}${at === 'no' && t.r.kind !== 'title' ? `<button class="plain" data-seen="${i}">不改了，就这样</button>` : ''}${done.length ? `<button class="plain" data-done="${i}">${full.has('d' + i) ? '收起已改顺的' : `看已改顺的 ${done.length} 句`}</button>${full.has('d' + i) ? done.map(k => `<button class="go" data-at="${k}" data-r="${i}"><span>${esc(line(k))}</span><u>去看</u></button>`).join('') : ''}` : ''}</li>`; }).join('')}</ul></section>`).join('');
 }
+new ResizeObserver(() => document.documentElement.style.setProperty('--top', document.querySelector('.top').offsetHeight + 12 + 'px')).observe(document.querySelector('.top')); // 跳过去时别被顶栏挡住
 function goTo(k, r) {
   pending = writing = null; from = { k, r }; const s = k[0] !== 'p' && get(k); open = s && !(s.ask && !s.own) ? k : null; draw();
   const el = s ? $('doc').querySelector(`.s[data-k="${k}"]`) : $('doc').children[k.slice(1)]?.firstElementChild; if (!el) return;
   glow(el); const top = document.querySelector('.top').offsetHeight; scrollBy({ top: el.getBoundingClientRect().top - top - Math.max(16, (innerHeight - top) / 5), behavior: 'smooth' }); if (s) reveal(k);
 }
 function draw(fresh) {
-  $('start').hidden = !!S; $('work').hidden = !S; if (!S) return preview();
+  $('start').hidden = !!S; $('work').hidden = !S; if (!S) return preview(); tell();
   const rel = new Set(list().filter(([k, s]) => s.ask && (!s.own || open === k)).map(([k, s]) => linked(k, s)?.[0]));
   fill($('doc'), S.paras.map((p, a) => {
     if (p.cell) return a && S.paras[a - 1].cell?.id === p.cell.id ? '' : table(a);
@@ -170,7 +162,7 @@ function bar() {
   else { const g = list().reduce((c, [, s]) => c + (s.n.match(/［此处[^］]*］/g) || []).length, 0); $('state').textContent = n ? `好了，共改 ${n} 句，${kept()}% 是你的原话${g ? `，还有 ${g} 处［］要你补上` : ''}` : '没有需要改的地方'; $('next').textContent = LOCAL ? '存下来' : '下载 Word'; $('next').disabled = false; $('next').hidden = !LOCAL && !downloads; }
   if (S.msg) $('state').textContent = S.msg;
 }
-function goNext() { const q = asks()[0]; const el = q && $('c' + q[0]); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+function goNext() { const q = asks()[0]; const el = q && $('c' + q[0]); if (el) el.scrollIntoView({ block: el.offsetHeight > innerHeight - document.querySelector('.top').offsetHeight - 90 ? 'start' : 'center', behavior: 'smooth' }); }
 
 /* ---------- 改 ---------- */
 // 规则再查一遍：AI 说“放心改”的，只要数字、语气、限制变了，就转成提问
@@ -267,8 +259,12 @@ $('note').lastChild.onclick = () => { S.note = ''; $('note').hidden = true; if (
 $('peek').onclick = $('shut').onclick = () => { side = !side; preview(); };
 $('copy').onclick = copy;
 $('sheet').onclick = e => { const k = e.target.closest('[data-p]')?.dataset.p; if (!k) return; if (innerWidth < 1000) { side = false; preview(); } const el = $('doc').querySelector(`.s[data-k="${k}"]`); glow(el); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
-$('rules').onclick = () => { $('rules').setAttribute('aria-expanded', $('each').hidden); rows(); };
-$('each').addEventListener('click', e => { const d = e.target.closest('button')?.dataset; if (d?.at) goTo(d.at, $('each').list[d.r]); else if (d?.all) { full.add(+d.all); rows(); } });
+$('rules').onclick = () => { wide = wide === '1' ? '0' : '1'; try { localStorage.setItem('trueink-rules', wide); } catch { /* 不让存就算了 */ } rows(); };
+$('each').addEventListener('click', e => {
+  const d = e.target.closest('button')?.dataset, flip = k => { if (!full.delete(k)) full.add(k); rows(); }; if (!d) return;
+  if (d.at) goTo(d.at, told[d.r].r); else if (d.all) flip(+d.all); else if (d.done) flip('d' + d.done);
+  else if (d.seen) { S.seen = [...S.seen || [], told[d.seen].r.text]; draw(); if (LOCAL) sync().catch(() => {}); } else if (d.unseen) { S.seen = S.seen.filter(t => t !== told[d.unseen].r.text); draw(); if (LOCAL) sync().catch(() => {}); }
+});
 $('see').onclick = () => { see = !see; draw(); };
 $('track').onclick = () => save(true);
 $('next').onclick = () => S.picking ? runPicked() : asks().length ? goNext() : save(false);
@@ -310,8 +306,8 @@ async function who() { // 出错了可以换一个模型
 }
 async function sync() {
   if (!LOCAL || !S) return;
-  const all = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))); if (all === sent) return; posts++;
-  await fetch(`/api/${LOCAL.job}/state`, { method: 'POST', body: `{"rev":${S.rev},"list":${all}}` }); sent = all;
+  const all = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))), seen = JSON.stringify(S.seen || []); if (all + seen === sent) return; posts++;
+  await fetch(`/api/${LOCAL.job}/state`, { method: 'POST', body: `{"rev":${S.rev},"list":${all},"seen":${seen}}` }); sent = all + seen;
 }
 async function follow() { // AI 改好了，页面自己换上
   const was = posts, typing = document.activeElement?.matches?.('#doc input'); // 正在写字，或者刚点过，就等下一轮，免得冲掉
@@ -319,7 +315,7 @@ async function follow() { // AI 改好了，页面自己换上
     const r = await (await fetch(`/api/${LOCAL.job}?rev=${S?.rev ?? -1}`)).json(); if (r.error && !S) { $('tip').textContent = r.error; $('start').hidden = true; }
     if (r.paras && was === posts && !typing && !busy) {
       const old = S, mark = new Set(old?.picking && r.picking ? list().filter(([, s]) => s.mark).map(([k]) => k) : []), now = old ? new Map(list().map(([k, s]) => [k, s.n])) : null;
-      S = r; for (const k of mark) get(k).mark = true; sent = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own })));
+      S = r; for (const k of mark) get(k).mark = true; sent = JSON.stringify(list().map(([id, s]) => ({ id, n: s.n, why: s.why || '', own: !!s.own }))) + JSON.stringify(S.seen || []);
       draw(now ? list().filter(([k, s]) => s.n !== now.get(k)).map(([k]) => k) : null); if (!old) back(); document.title = S.title || 'TrueInk';
     } else if (S?.waiting && !busy) bar(); $('tip').textContent = ''; }
   catch { if (S) { S.msg = '本机服务停了，在对话里说“打开 TrueInk”就能接着改'; bar(); S.msg = ''; } }

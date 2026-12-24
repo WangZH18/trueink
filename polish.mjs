@@ -11,7 +11,7 @@ const rulesPrompt = req => `下面是作者给的论文要求（可能是学校�
 <要求>
 ${req.slice(0, 20000)}
 </要求>
-输出 JSON：{"polish":"yes|no|unknown","quote":"不允许时，原文里对应的那句","rules":[{"text":"不超过 20 字的一条要求","kind":"title|person|cite|format|aigc|other","max":题目字数上限或 null}]}
+输出 JSON：{"polish":"yes|no|unknown","quote":"不允许时，原文里对应的那句","rules":[{"text":"不超过 20 字的一条要求","kind":"title|person|cite|format|aigc|other","max":题目字数上限或 null,"look":"kind 是 other 时，用不超过 25 字写清作者要核对什么、到哪里看，其余留空"}]}
 polish：学校是否允许用 AI 润色语言，没提就 unknown。kind：title 题目字数，person 不用第一人称，cite 引用对应，format 字体字号行距页边距，aigc 关于 AI 率检测的规定，其余 other。最多 10 条。`;
 function around(s, part) { // 短文给全文；长文给开头，再给这一批前后
   const all = list(s), full = all.map(x => x[1].o).join(''); if (full.length <= 14000) return full;
@@ -64,7 +64,7 @@ async function askJSON(ask, prompt, signal) { // 偶尔会答得不成样子，�
 export async function polish({ load, save, put, req, ask, signal, go }) {
   if (req.trim() && !load().run.read) {
     const r = await askJSON(ask, rulesPrompt(req), signal);
-    save(s => { s.run.read = true; s.rules = (Array.isArray(r.rules) ? r.rules : []).slice(0, 10).map(x => ({ text: String(x.text), kind: String(x.kind || 'other'), max: +x.max || null })); if (r.polish === 'no' && !go) s.run.quote = String(r.quote || '不允许用 AI 润色').slice(0, 200); });
+    save(s => { s.run.read = true; s.rules = (Array.isArray(r.rules) ? r.rules : []).slice(0, 10).map(x => ({ text: String(x.text), kind: String(x.kind || 'other'), max: +x.max || null, look: String(x.look || '').slice(0, 60) })); if (r.polish === 'no' && !go) s.run.quote = String(r.quote || '不允许用 AI 润色').slice(0, 200); });
     if (load().run.quote) return;
   }
   const s0 = load(), want = new Set(s0.run.todo), all = list(s0).filter(x => want.has(x[0])), parts = []; for (let i = 0; i < all.length; i += SIZE) parts.push(all.slice(i, i + SIZE));

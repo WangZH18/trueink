@@ -98,6 +98,33 @@ function scan(paras, now) {
   }); return out;
 }
 
+// 一条要求对没对上：at 是 no 没满足、look 要用户自己核对、ok 已满足；note 说现在怎样、要核对什么；list 是哪几句，“p3”指第 3 段整段
+function verdict(r, paras, { seen = [], auto = false } = {}) {
+  if (seen.includes(r.text)) return { at: 'ok', note: '', list: [], mine: true };
+  const out = (at, note = '', list = [], done = []) => ({ at, note, list, done }), all = paras.flatMap((p, a) => p.type === 'p' ? p.s.map((s, b) => [`${a}-${b}`, s, p]) : []);
+  const plain = (s, p) => s.n.replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.kind === '引用' ? p.things[i - 1].label : ''); // 自动编号的引用也算
+  if (r.kind === 'title') {
+    const n = paras[0]?.type === 'title' ? paras[0].s[0].n.replace(/\s/g, '').length : 0; if (!n || !r.max) return out('look', `没认出${n ? '字数上限' : '题目'}，自己数一下题目的字数`);
+    return n <= r.max ? out('ok', `现在 ${n} 个字`) : out('no', `现在 ${n} 个字，多了 ${n - r.max} 个，要在原文件里改`, ['p0']);
+  }
+  if (r.kind === 'person') { const l = all.filter(([, s]) => /我(?!国)|咱/.test(s.n)).map(x => x[0]); return l.length ? out('no', `还有 ${l.length} 句用了`, l) : out('ok'); }
+  if (r.kind === 'cite') {
+    const refs = paras.map((p, a) => [p, 'p' + a]).filter(([p]) => p.type === 'ref').map(([p, k]) => [p.s[0].n.match(/^\[\d+\]/)?.[0], k]).filter(x => x[0]), used = all.map(([k, s, p]) => [k, plain(s, p).match(/\[\d+\]/g) || []]);
+    const a = new Set(used.flatMap(x => x[1])), b = new Set(refs.map(x => x[0])), x = [...a].filter(v => !b.has(v)), y = [...b].filter(v => !a.has(v)); if (!a.size && !b.size) return out('look', '没找到 [1] 这样的编号，对一下文中引用和文末文献');
+    return x.length || y.length ? out('no', [x.length && `文末缺 ${x.join('')}`, y.length && `文中没引用 ${y.join('')}`].filter(Boolean).join('，'), [...used.filter(u => u[1].some(v => x.includes(v))).map(u => u[0]), ...refs.filter(u => y.includes(u[0])).map(u => u[1])]) : out('ok');
+  }
+  if (r.kind === 'format') {
+    if (auto) return out('ok', '下载时自动排好'); const what = [[/[宋黑楷]体|仿宋|字体|Times|Arial/i, '字体'], [/字号|[小初一二三四五六]号|小[初一二三四五六]|磅|pt\b/i, '字号'], [/行距|行间距/, '行距'], [/缩进/, '缩进'], [/边距|厘米|cm\b/i, '页边距']].filter(([re]) => re.test(r.text)).map(x => x[1]);
+    return out('look', `到 Word 里看${what.join('、') || '排版'}`);
+  }
+  if (r.kind === 'aigc') {
+    const now = scan(paras, true), at = new Map(all.map(x => [x[0], x[1]])), done = [...scan(paras).keys()].filter(k => !now.has(k) && at.get(k).n !== at.get(k).o), did = done.length ? `已改顺 ${done.length} 句` : '';
+    if (now.size) return out('no', [did, `还有 ${now.size} 句像 AI 写的`].filter(Boolean).join('，'), [...now.keys()], done);
+    return /\d|[%％]|检测/.test(r.text) ? out('look', `${did || '没有像 AI 写的句子'}，交之前用学校的平台查一次`, [], done) : out('ok', did, [], done);
+  }
+  return out('look', r.look || '这条程序查不了，对着全文看一遍');
+}
+
 function compare(before, after) {
   const L = sentences(before).map(t => ({ t, k: tokens(t) })), R = sentences(after).map(t => ({ t, k: tokens(t) }));
   const links = new Map(), MIN = 0.3;
@@ -116,4 +143,4 @@ function compare(before, after) {
   }
   return { L, R, groups };
 }
-if (typeof module !== 'undefined') module.exports = { compare, sentences, judge, scan, aiWords, AVOID };
+if (typeof module !== 'undefined') module.exports = { compare, sentences, judge, scan, verdict, aiWords, AVOID };

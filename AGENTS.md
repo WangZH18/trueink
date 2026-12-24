@@ -31,6 +31,7 @@
 | `web/word.js`、`web/example.js` | 改动对比；网页版 demo 的例子和导出 |
 | `test/gates.mjs` | 过关测试，按顺序，一关不过就停 |
 | `test/ai.mjs` | 降 AI 率：哪些句子像 AI 写的，提示词说清楚没有 |
+| `test/rules.mjs` | 学校的要求：没满足、要核对、已满足分得对不对 |
 | `test/flow.mjs` | 从打开到存成 Word 走一遍 |
 | `test/desk.mjs` | 工作台：建项目、换模型、接着改、回收站。用假模型，不花额度 |
 
