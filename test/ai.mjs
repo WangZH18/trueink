@@ -40,6 +40,12 @@ await step('平常润色，提示词里没有这一套', async () => { const p =
 const paper = () => ({ rules: [], paras: [{ type: 'title', things: [], s: [{ o: '助餐路线研究', n: '助餐路线研究' }] }, para('开头第一句。', '前面写了 3 个食堂。'), para('隔得很远的一句。', '上一句。', '数据来自 4 个食堂⟦1⟧。', '下一句。'), para('再后面一段。', '最后一句。'), { type: 'ref', things: [], s: [{ o: '[1] 李某某. 综述.', n: '[1] 李某某. 综述.' }] }] });
 const talk = async (text, f = () => {}) => { const s = paper(); f(s.paras[2].s[2]); let p = ''; await askWish(async (_, x) => { p = x; return '{"say":"好","to":""}'; }, s, '2-2', text, '不用第一人称', new AbortController().signal); return p; };
 await step('只说怎么改：发出去的只有这句和前后几句，不发全文', async () => { const p = await talk('再短一点'); assert.match(p, /数据来自 4 个食堂⟦1⟧。/); assert.match(p, /上一句。/); assert.match(p, /下一句。/); assert.ok(!/开头第一句|最后一句|李某某/.test(p)); });
+await step('只问为什么这么改：看这句和前后几句就够；三万字的论文要核对，中间一段也看得到', async () => {
+  assert.ok(!/开头第一句|李某某/.test(await talk('为什么这么改？'))); let p; const long = { ...paper(), paras: [...paper().paras, ...Array.from({ length: 300 }, (_, i) => ({ type: 'p', things: [], s: [{ o: `第 ${i} 段。${'这里是很长的正文'.repeat(12)}。`, n: `第 ${i} 段。${'这里是很长的正文'.repeat(12)}。` }] }))] };
+  await askWish(async (sys, q) => { p = q; return '{"say":"对得上","to":""}'; }, long, '2-2', '帮我核对一下前后数字', '', new AbortController().signal); assert.ok(p.length > 30000); assert.match(p, /第 150 段/);
+  const part = async text => { let p = ''; await askPart({ s: long, ids: ['2-1', '2-2'], text, req: '', ask: async (sys, q) => { p = q; return '{"say":"","edits":[]}'; }, signal: new AbortController().signal, put: () => {} }); return p; };
+  assert.ok(!/第 9 段/.test(await part('短一点')), '只说怎么改，就不发全文'); assert.match(await part('和前面重复吗'), /第 150 段/);
+});
 await step('提问、要核对：给全文、参考文献和要求；引用写成人看得懂的样子', async () => { for (const q of ['前后数字一致吗？', '帮我核对引用']) { const p = await talk(q); assert.match(p, /3 个食堂/); assert.match(p, /李某某/); assert.match(p, /不用第一人称/); assert.match(p, /数据来自 4 个食堂\[1\]。/); } });
 await step('查不了的直说查不了，不编；只有作者知道的不替他定', async () => { const p = await talk('真的没人研究过吗？'); assert.match(p, /没有联网/); assert.match(p, /查不了/); assert.match(p, /不编/); assert.match(p, /不替他定/); });
 await step('知道刚才改了什么、为什么、问过什么', async () => { const p = await talk('为什么这么改？', x => Object.assign(x, { n: '数据取自 4 个食堂⟦1⟧。', why: '书面语', ask: { q: '3 个还是 4 个？', why: '前后不一', options: [{ label: '3 个', to: '数据来自 3 个食堂⟦1⟧。' }] }, talk: [{ q: '哪里不好？', a: '太口语。' }] })); for (const t of [/原句：数据来自/, /现在：数据取自/, /书面语/, /3 个还是 4 个？/, /哪里不好？/, /太口语。/]) assert.match(p, t); });

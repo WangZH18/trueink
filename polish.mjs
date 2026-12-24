@@ -13,9 +13,9 @@ ${req.slice(0, 20000)}
 </要求>
 输出 JSON：{"polish":"yes|no|unknown","quote":"不允许时，原文里对应的那句","rules":[{"text":"不超过 20 字的一条要求","kind":"title|person|cite|format|aigc|other","max":题目字数上限或 null,"look":"kind 是 other 时，用不超过 25 字写清作者要核对什么、到哪里看，其余留空"}]}
 polish：学校是否允许用 AI 润色语言，没提就 unknown。kind：title 题目字数，person 不用第一人称，cite 引用对应，format 字体字号行距页边距，aigc 关于 AI 率检测的规定，其余 other。最多 10 条。`;
-function around(s, part) { // 短文给全文；长文给开头，再给这一批前后
-  const all = list(s), full = all.map(x => x[1].o).join(''); if (full.length <= 14000) return full;
-  const i = all.findIndex(x => x[0] === part[0][0]), j = all.findIndex(x => x[0] === part.at(-1)[0]);
+function around(s, part, said) { // 短文给全文；长文给开头，再给这一批前后。作者选了几句只说怎么改的，给前后几句；在问的，给全文
+  const all = list(s), i = all.findIndex(x => x[0] === part[0][0]), j = all.findIndex(x => x[0] === part.at(-1)[0]); if (said) return WHOLE.test(said) ? read(s.paras).slice(0, FULL) : all.slice(Math.max(0, i - 3), j + 4).map(([, x, p]) => plain(x.n, p)).join('');
+  const full = all.map(x => x[1].o).join(''); if (full.length <= 14000) return full;
   return full.slice(0, 4000) + '\n……\n' + all.slice(Math.max(0, i - 40), j + 40).map(x => x[1].o).join('');
 }
 // 降 AI 率：把像 AI 写的句子改顺。只换同义词、来回翻译、让 AI 整篇重写，都试过没用或者毁文章，不做
@@ -39,7 +39,7 @@ ${NOT}${s.ai ? LESS(words(part)) : ''}⟦1⟧ 这样的记号代表公式、图�
 ${req.slice(0, 8000)}
 </要求>
 <文章，只供理解>
-${around(s, part)}
+${around(s, part, said)}
 </文章>
 <句子>
 ${part.map(x => line(x, like?.get(x[0]), said === undefined ? x[1].o : x[1].n)).join('\n')}
@@ -88,13 +88,14 @@ const HONEST = `say 用大白话，先说结论，不超过 150 字，不用 Mar
 你没有联网，只看得到这里给的文字。前后数字、说法、引用对不对得上，意思有没有变，可以照文字核对，说清是哪一句。文献里有没有人做过、数据是怎么来的、字体行距页数，你看不到也查不了：直说“这个我查不了”，再告诉他去哪里查、用什么词查。不编文献、数据和出处，不说自己查过。
 只有作者才知道的事，只说文章里看得到的线索，不替他定。`;
 const ASKING = /[?？]|吗|呢|为什么|为啥|怎么|什么|哪|是不是|对不对|能不能|有没有|核对|检查|查|矛盾|一致|全文|前面|后面|上文|下文/;
+const WHOLE = /核对|检查|查|矛盾|一致|重复|全文|前|后|上文|下文|哪|吗|有没有|是不是|对不对/, FULL = 60000; // 这些要对着文章看
 const plain = (t, p) => t.replace(/⟦(\d+)⟧/g, (m, i) => p.things?.[i - 1]?.label || `〔${p.things?.[i - 1]?.kind || '公式'}〕`); // 给它读的：引用写成 [1]
 const read = l => l.map(p => plain(p.s.map(x => x.n).join(''), p)).filter(Boolean).join('\n');
-// 只说怎么改的，给前后几句就够，不用每次都发全文；在问、要核对的，才给全文
+// 说怎么改的、问为什么的，给前后几句就够，不用每次都发全文；要对着文章核对的，才给全文
 function nearby(s, id, text) {
-  const all = list(s), i = all.findIndex(x => x[0] === id); if (!ASKING.test(text)) return all.slice(Math.max(0, i - 2), i + 3).map(([, x, p]) => plain(x.n, p)).join('');
-  const full = read(s.paras); if (full.length <= 14000) return full; const at = +id.split('-')[0];
-  return `（文章太长，中间省了一部分，没看到的地方直说没看到）\n${full.slice(0, 3000)}\n……\n${read(s.paras.slice(Math.max(0, at - 12), at + 13)).slice(0, 8000)}\n……\n${read(s.paras.filter(p => p.type === 'ref')).slice(0, 4000)}`;
+  const all = list(s), i = all.findIndex(x => x[0] === id); if (!WHOLE.test(text)) return all.slice(Math.max(0, i - 2), i + 3).map(([, x, p]) => plain(x.n, p)).join('');
+  const full = read(s.paras); if (full.length <= FULL) return full; const at = +id.split('-')[0];
+  return `（文章太长，中间省了一部分，没看到的地方直说没看到）\n${full.slice(0, 20000)}\n……\n${read(s.paras.slice(Math.max(0, at - 40), at + 41)).slice(0, 30000)}\n……\n${read(s.paras.filter(p => p.type === 'ref')).slice(0, 8000)}`;
 }
 const talkPrompt = (s, id, text, req) => {
   const [a, b] = id.split('-'), p = s.paras[a], x = p.s[b], q = x.ask && !x.own ? x.ask : null, sign = (x.n.match(/⟦\d+⟧/g) || []).map(m => `${m} 是${p.things[m.slice(1, -1) - 1]?.kind || '公式'} ${p.things[m.slice(1, -1) - 1]?.label || ''}`.trim()).join('，');
@@ -137,7 +138,7 @@ ${rule.text}${rule.look ? `\n${rule.look}` : ''}
 题目 ${count(of('title').slice(0, 1))} 字，正文约 ${count(of('p'))} 字，参考文献 ${of('ref').length} 条，图 ${kind('图')} 张，表格 ${new Set(s.paras.filter(p => p.cell).map(p => p.cell.id)).size} 个
 </程序数出来的>
 <文章>
-${full.length > 60000 ? full.slice(0, 60000) + '\n……（后面太长，没有给你。没看到的地方直说没看到）' : full}
+${full.length > FULL ? full.slice(0, FULL) + '\n……（后面太长，没有给你。没看到的地方直说没看到）' : full}
 </文章>
 输出 JSON：{"say":""}`, signal); return String(r.say || '').trim();
 }
